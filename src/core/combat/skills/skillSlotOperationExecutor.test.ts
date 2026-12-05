@@ -88,11 +88,11 @@ describe('SkillSlotOperationExecutor', () => {
     };
 
     expect(executor.execute(step)).toBe(true);
-    expect(changeSkillSlot).toHaveBeenCalledWith('ultimate', 'arcana', false);
+    expect(changeSkillSlot).toHaveBeenCalledWith('ultimate', 'arcana', false, undefined);
     expect(delegate.execute).not.toHaveBeenCalled();
   });
 
-  it('forwards native cooldown-progress inheritance', () => {
+  it('forwards native cooldown inheritance and the replacement input cache', () => {
     const changeSkillSlot = vi.fn();
     const executor = new SkillSlotOperationExecutor({
       changeSkillSlot,
@@ -105,10 +105,11 @@ describe('SkillSlotOperationExecutor', () => {
         skillSlotKey: 'battleSkill',
         targetSkillKey: 'battleSkillEnd',
         inheritOriginSkillCooldownProgress: true,
+        cacheTimeSeconds: 0.5,
       },
     });
 
-    expect(changeSkillSlot).toHaveBeenCalledWith('battleSkill', 'battleSkillEnd', true);
+    expect(changeSkillSlot).toHaveBeenCalledWith('battleSkill', 'battleSkillEnd', true, 0.5);
   });
 
   it('keeps an infinite native replacement handle alive when its action ends', () => {

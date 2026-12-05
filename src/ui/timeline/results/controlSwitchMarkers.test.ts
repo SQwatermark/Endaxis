@@ -34,13 +34,23 @@ describe('主控切换标记', () => {
         },
         { ...warning, sequence: 5 },
         { ...warning, sequence: 6, sourceId: 'removed' },
+        {
+          ...warning,
+          sequence: 7,
+          event: 'ControlInputBlockedByPresentation',
+          data: { switchKind: 'manual' },
+        },
       ],
       tracks,
     );
     expect([...warnings]).toEqual([
       [
         controlSwitchDiagnosticKey(1, 10, 'manual'),
-        ['controlSwitchOutUnavailable', 'controlSwitchInUnavailable'],
+        [
+          'controlSwitchOutUnavailable',
+          'controlSwitchInUnavailable',
+          'controlSwitchDuringPresentation',
+        ],
       ],
     ]);
     expect(warnings.get(controlSwitchDiagnosticKey(1, 10, 'skill'))).toBeUndefined();

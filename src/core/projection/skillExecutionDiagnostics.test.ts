@@ -19,23 +19,26 @@ function receipt(
 }
 
 describe('projectSkillExecutionDiagnostics', () => {
-  it('将扣费帧的支付失败投影为独立执行期原因', () => {
-    expect(
-      projectSkillExecutionDiagnostics([
-        receipt(0, 'SkillCostUnavailableAtStart', { frame: 12 }),
-        receipt(1, 'SkillStarted', { frame: 12 }),
-        receipt(2, 'SkillCostRejected'),
-      ]),
-    ).toEqual([
-      {
-        frame: 18,
-        sourceId: 'perlica',
-        skillId: 'battleSkill',
-        reasons: ['costPaymentRejected'],
-        receiptSequences: [2],
-      },
-    ]);
-  });
+  it.each(['SkillCostRejected', 'SkillCostUnavailableAtPayment'])(
+    '费用帧资源不足投影为执行期原因：%s',
+    event => {
+      expect(
+        projectSkillExecutionDiagnostics([
+          receipt(0, 'SkillCostUnavailableAtStart', { frame: 12 }),
+          receipt(1, 'SkillStarted', { frame: 12 }),
+          receipt(2, event),
+        ]),
+      ).toEqual([
+        {
+          frame: 18,
+          sourceId: 'perlica',
+          skillId: 'battleSkill',
+          reasons: ['costPaymentRejected'],
+          receiptSequences: [2],
+        },
+      ]);
+    },
+  );
 
   it('按帧、来源和技能分别定位，并保持首个事实顺序', () => {
     expect(

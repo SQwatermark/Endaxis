@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CombatReceiptEntry } from '../combat/receipt/combatReceipt';
 import { projectCombatHudSnapshot } from './combatHudSnapshot';
+import { projectOperatorPassiveUiTimelineViz } from './operatorPassiveUiTimelineViz';
 
 function receipt(
   sequence: number,
@@ -224,5 +225,57 @@ describe('projectCombatHudSnapshot', () => {
         },
       ]).operators[0]?.passiveUi,
     ).toMatchObject({ kind: 'buffProgress', mode: 'normal' });
+  });
+
+  it('扣除部分猎矢时 HUD 和时间线同步更新，备用箭只在 HUD 中显示', () => {
+    const operatorId = 'track:1';
+    const sources = [
+      {
+        operatorId,
+        definition: {
+          kind: 'buffCounters' as const,
+          appearance: 'typhoeaArrows' as const,
+          reserveArrowBuffId: 'reserve',
+          battleArrowBuffId: 'battle',
+          pointBuffId: 'points',
+          maximumArrows: 4,
+          maximumPoints: 8,
+        },
+      },
+    ];
+    const counter = (
+      frame: number,
+      event: string,
+      buffId: string,
+      layers?: number,
+    ): CombatReceiptEntry => ({
+      sequence: frame,
+      frame,
+      time: frame / 30,
+      targetId: operatorId,
+      event,
+      data: layers === undefined ? { buffId } : { buffId, layers },
+    });
+    const entries = [
+      counter(1, 'BuffApplied', 'reserve', 3),
+      counter(2, 'BuffApplied', 'battle', 5),
+      counter(3, 'BuffApplied', 'points', 6),
+      counter(4, 'BuffStackChanged', 'reserve', 2),
+      counter(5, 'BuffStackChanged', 'battle', 3),
+      counter(6, 'BuffFinished', 'battle'),
+      counter(7, 'BuffReleased', 'points'),
+    ];
+
+    expect(project(5, entries, sources).operators[0]?.passiveUi).toMatchObject({
+      battleArrows: 3,
+      reserveArrows: 2,
+      points: 6,
+    });
+    expect(projectOperatorPassiveUiTimelineViz(entries, 10, sources)).toMatchObject([
+      { startFrame: 2, endFrame: 3, battleArrows: 4, points: 0 },
+      { startFrame: 3, endFrame: 5, battleArrows: 4, points: 6 },
+      { startFrame: 5, endFrame: 6, battleArrows: 3, points: 6 },
+      { startFrame: 6, endFrame: 7, battleArrows: 0, points: 6 },
+    ]);
   });
 });

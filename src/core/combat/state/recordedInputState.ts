@@ -1,3 +1,4 @@
+import type { RuntimeTargetRef } from '../../game-data/logicalAbilityEntity';
 import type { BasicAttackMappingRegistration } from './abilityState';
 
 /** 松开普攻后，缓存仍可在剩余时间内提交按下时选中的技能。 */
@@ -27,6 +28,8 @@ export interface RecordedSlotSkillRequest {
   readonly operatorId: string;
   readonly skillId: string;
   readonly action: 'battleSkill' | 'ultimate';
+  /** 请求创建时的默认目标；null 表示当时没有选中目标。 */
+  readonly inputTarget: RuntimeTargetRef | null;
   readonly pressIndex: number;
   remainingSeconds: number;
 }

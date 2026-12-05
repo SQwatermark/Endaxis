@@ -1,5 +1,8 @@
 import type { CombatReceiptEntry } from '../../../core/combat/receipt/combatReceipt';
 
+type ControlSwitchWarning =
+  'controlSwitchDuringPresentation' | 'controlSwitchOutUnavailable' | 'controlSwitchInUnavailable';
+
 export function controlSwitchDiagnosticKey(
   trackIndex: number,
   frame: number,
@@ -12,28 +15,26 @@ export function controlSwitchDiagnosticKey(
 export function projectControlSwitchWarnings(
   entries: readonly CombatReceiptEntry[],
   tracks: readonly ({ readonly id: string } | null)[],
-): ReadonlyMap<string, readonly ('controlSwitchOutUnavailable' | 'controlSwitchInUnavailable')[]> {
+): ReadonlyMap<string, readonly ControlSwitchWarning[]> {
   const trackIndices = new Map(
     tracks.flatMap((track, index) => (track === null ? [] : [[track.id, index] as const])),
   );
-  const result = new Map<
-    string,
-    ('controlSwitchOutUnavailable' | 'controlSwitchInUnavailable')[]
-  >();
+  const result = new Map<string, ControlSwitchWarning[]>();
   for (const entry of entries) {
-    if (entry.event !== 'ControlSwitchBlockedByTag' || entry.sourceId === undefined) continue;
+    let reason: ControlSwitchWarning;
+    if (entry.event === 'ControlInputBlockedByPresentation')
+      reason = 'controlSwitchDuringPresentation';
+    else if (entry.event === 'ControlSwitchBlockedByTag') {
+      const blocker = entry.data?.blocker;
+      if (blocker === 'CantMainCharSwitched') reason = 'controlSwitchOutUnavailable';
+      else if (blocker === 'CantSwitchToCenter') reason = 'controlSwitchInUnavailable';
+      else continue;
+    } else continue;
+    if (entry.sourceId === undefined) continue;
     const trackIndex = trackIndices.get(entry.sourceId);
     const kind = entry.data?.switchKind;
-    const blocker = entry.data?.blocker;
     if (trackIndex === undefined || (kind !== 'manual' && kind !== 'automatic' && kind !== 'skill'))
       continue;
-    const reason =
-      blocker === 'CantMainCharSwitched'
-        ? 'controlSwitchOutUnavailable'
-        : blocker === 'CantSwitchToCenter'
-          ? 'controlSwitchInUnavailable'
-          : undefined;
-    if (reason === undefined) continue;
     const key = controlSwitchDiagnosticKey(trackIndex, entry.frame, kind);
     const reasons = result.get(key) ?? [];
     if (!reasons.includes(reason)) reasons.push(reason);

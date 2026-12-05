@@ -68,6 +68,7 @@ export interface RebuildArguments {
   readonly contractValuesRoot?: string;
   readonly nativeJsonSchema?: string;
   readonly sourceRoot?: string;
+  readonly reuseSourceRoot?: string;
   readonly version?: string;
   readonly cdn: string;
   readonly localBase: string;
@@ -227,6 +228,7 @@ export async function rebuildGameData(args: RebuildArguments, projectRoot = PROJ
         cdn: args.cdn,
         localBase: args.localBase,
         sourceMode: args.sourceMode ?? 'hybrid',
+        reuseSourceRoot: args.reuseSourceRoot,
         localVersion: args.sourceMode === 'local-only' ? args.version : undefined,
         version: args.version ?? 'latest',
         sourceCatalog: sourceCatalogPath,
@@ -1210,6 +1212,7 @@ export function parseRebuildArguments(values: readonly string[]): RebuildArgumen
     '--native-json-schema',
     '--contract-values-root',
     '--source-root',
+    '--reuse-source-root',
     '--version',
     '--cdn',
     '--local-base',
@@ -1252,6 +1255,9 @@ export function parseRebuildArguments(values: readonly string[]): RebuildArgumen
       : {}),
     ...(entries.has('--source-root')
       ? { sourceRoot: path.resolve(entries.get('--source-root')!) }
+      : {}),
+    ...(entries.has('--reuse-source-root')
+      ? { reuseSourceRoot: path.resolve(entries.get('--reuse-source-root')!) }
       : {}),
     ...(entries.has('--version') ? { version: entries.get('--version')! } : {}),
     cdn: entries.get('--cdn') ?? DEFAULT_CDN,

@@ -344,6 +344,8 @@ export function createProjectileProjectionExtensionSource(input: {
       schedule.callbacks.some(callback => !callbackEvents.has(callback.event))
     )
       throw new Error(`${sourcePath}: projectile schedule does not match compiled callbacks`);
+    if (runtime.faction === undefined)
+      throw new Error(`${sourcePath}: missing faction for projectile ${launch.projectileId}`);
     return [
       {
         kind: 'launchProjectile',
@@ -366,7 +368,7 @@ export function createProjectileProjectionExtensionSource(input: {
             ? { source: 'actionOwner' as const }
             : {}),
           ...(launch.syncTimeScale ? { syncTimeScale: true } : {}),
-          ...(runtime.faction === undefined ? {} : { faction: runtime.faction }),
+          faction: runtime.faction,
           recycleDelaySeconds: resolveProjectileRecycleDelaySource(
             launch,
             input.catalog.callbackGraphs,

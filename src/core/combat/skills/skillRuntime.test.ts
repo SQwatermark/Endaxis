@@ -2407,6 +2407,9 @@ describe('SkillRuntime', () => {
       frame: costFrame,
       data: { nonReturnedSpCost: 100 },
     });
+    expect(
+      fixture.receipt.entries.filter(e => e.event === 'SkillCostUnavailableAtPayment'),
+    ).toMatchObject([{ frame: costFrame, data: { spCurrent: 0, spNeed: 100 } }]);
     expect(fixture.receipt.entries.some(e => e.event === 'SkillCostRejected')).toBe(false);
     expect(fixture.runtime.skillCastInfo.nonReturnedSpCost).toBe(100);
   });

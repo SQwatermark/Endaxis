@@ -13,6 +13,7 @@ import {
   prepareReadySkillCooldownSet,
   createSkillCooldownState,
   readSkillCooldown,
+  isSkillCooldownReady,
   reserveSkillCooldown,
   advanceSkillCooldown,
   reduceSkillCooldownByRatio,
@@ -46,11 +47,18 @@ export class SkillCooldown {
     return this.#state.timer === undefined || isPeriodicTimerReady(this.#state.timer);
   }
 
+  /** 原生 CheckCd：冷却确认之前仍可施放；HUD 的 ready 只表示计时完成。 */
+  get canCast(): boolean {
+    if (this.ready) return true;
+    const readiness = this.castReadiness;
+    return readiness !== null && isSkillCooldownReady(readiness);
+  }
+
   /** 多个技能宿主必须引用同一份账本数据，不能各自复制。 */
   get runtimeState(): SkillCooldownState {
     return this.#state;
   }
-  get comboConditionSnapshot(): {
+  get castReadiness(): {
     readonly oneReady: boolean;
     readonly maxPassedTime: number;
     readonly startCdFrame: number;

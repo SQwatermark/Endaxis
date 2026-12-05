@@ -4,6 +4,7 @@ import type { CombatClock } from '../time/combatClock';
 import type { CombatReceiptSink } from '../receipt/combatReceipt';
 
 export const DODGE_FORCED_REASONS = [
+  'duringPresentation',
   'operatorNotControlled',
   'perfectDodgeDashBlocked',
   'repeatDashTooEarly',

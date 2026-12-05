@@ -148,6 +148,8 @@ export interface SkillBuffSlotReplacement {
   readonly targetSkillKey: string;
   /** Buff 停用或结束时恢复的技能。 */
   readonly revertedSkillKey: string;
+  /** 换入期间，玩家对该技能槽的预输入可等待的秒数。省略时沿用默认时长。 */
+  readonly cacheTimeSeconds?: number;
   /** 已保留证据位；运行时尚未接入 true 的双向冷却进度复制。 */
   readonly inheritOriginSkillCooldownProgress: boolean;
 }

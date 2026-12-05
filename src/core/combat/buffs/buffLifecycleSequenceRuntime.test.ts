@@ -1093,13 +1093,15 @@ describe('attachBuffLifecycleSequences', () => {
   });
 
   it('把技能槽替换绑定到 Buff 启用边界并在结束时还原', () => {
-    const changes: Array<{ targetSkillKey: string; inherit: boolean | undefined }> = [];
+    const changes: Array<{ targetSkillKey: string; inherit: boolean | undefined; cache?: number }> =
+      [];
     const operations: CombatOperationExecutor = {
       execute: step => {
         if (step.kind === 'changeSkillSlot') {
           changes.push({
             targetSkillKey: step.parameters.targetSkillKey,
             inherit: step.parameters.inheritOriginSkillCooldownProgress,
+            cache: step.parameters.cacheTimeSeconds,
           });
         }
         return true;
@@ -1121,18 +1123,21 @@ describe('attachBuffLifecycleSequences', () => {
           skillSlotKey: 'battleSkill',
           targetSkillKey: 'battleSkillDuringUltimate',
           revertedSkillKey: 'battleSkill',
+          cacheTimeSeconds: 0.5,
           inheritOriginSkillCooldownProgress: true,
         },
       ],
     );
 
     const buff = container.add(definition, 'operator')!;
-    expect(changes).toEqual([{ targetSkillKey: 'battleSkillDuringUltimate', inherit: true }]);
+    expect(changes).toEqual([
+      { targetSkillKey: 'battleSkillDuringUltimate', inherit: true, cache: 0.5 },
+    ]);
 
     buff.finish('lifetime');
     expect(changes).toEqual([
-      { targetSkillKey: 'battleSkillDuringUltimate', inherit: true },
-      { targetSkillKey: 'battleSkill', inherit: true },
+      { targetSkillKey: 'battleSkillDuringUltimate', inherit: true, cache: 0.5 },
+      { targetSkillKey: 'battleSkill', inherit: true, cache: undefined },
     ]);
   });
 

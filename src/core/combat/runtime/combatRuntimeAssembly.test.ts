@@ -1836,6 +1836,57 @@ describe('CombatRuntimeAssembly', () => {
     },
   );
 
+  it.each([
+    [0, 'finisher'],
+    [200, 'attack'],
+  ] as const)('普攻预输入消费时可处决，按当时的费用 %s 选择 %s', (cost, expected) => {
+    const enemy = new CombatBuffContainer<string>('enemy', new CombatAttributeSet<string>());
+    const assembly = createAssembly(
+      {
+        ...nativeEventRuntimeOptions(),
+        attackCacheSeconds: { normal: 0.5, dash: 0.2, perfectDodge: 0.3 },
+        playerActionRoutes: {
+          basicAttack: {
+            kind: 'basicAttack',
+            skillKeys: ['attack', 'finisher'],
+            defaultSkillKey: 'attack',
+          },
+        },
+        programs: [
+          skill({
+            skillId: 'attack',
+            nativeSkillType: 'attack',
+            skillType: 'basicAttack',
+            costs: [],
+            exclusiveFrame: 20,
+            naturalDurationFrames: 5,
+          }),
+          skill({
+            skillId: 'finisher',
+            nativeSkillType: 'breakingAttack',
+            skillType: 'finisher',
+            costs: [{ resource: 'sp', value: cost }],
+          }),
+        ],
+      },
+      () => true,
+      undefined,
+      asBuffRuntime(enemy),
+    );
+    expect(assembly.tryStartSkill('operator', 'attack')).toBe(true);
+    assembly.advanceInputFrame({
+      attackButtonChanges: [{ kind: 'press', pressIndex: 0 }, { kind: 'release' }],
+    });
+    expect(assembly.stateGraph.inputs.recordedAttack?.pending?.skillKey).toBe('attack');
+    enemy.addEntityTags(['Status/CanBeBreakingAttacked']);
+    for (let frame = 0; frame < 8; frame++) assembly.advanceInputFrame({});
+    expect(
+      assembly.receipt.entries
+        .filter(e => e.event === 'PlayerSkillStarted')
+        .map(e => e.data?.skillId),
+    ).toEqual([expected]);
+  });
+
   it.each(['common', 'type'] as const)(
     'diagnoses current %s tags without rejecting an authored skill',
     kind => {

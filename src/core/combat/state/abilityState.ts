@@ -144,6 +144,7 @@ export interface AbilitySkillSlotState {
   readonly stableInputSkillKeys: ReadonlySet<string>;
   readonly allowedSkillKeys: ReadonlySet<string>;
   currentSkillKey: string;
+  cacheTimeSeconds?: number;
 }
 
 /** Attack 命令登记时冻结技能、预输入时长与撤销策略。 */

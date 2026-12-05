@@ -18,15 +18,15 @@ import type {
 } from '../state/abilityState';
 const READY_EPSILON = 0.00001;
 
-export type ComboSkillCooldownReadiness =
+export type SkillCooldownReadiness =
   | { readonly oneReady: true }
   | { readonly oneReady: boolean; readonly maxPassedTime: number; readonly startCdFrame: number };
 
-/** 原生连携准入：存在就绪计时器，或最大已过时间尚未到 startCdTime。 */
-export function isComboTriggerReady(cooldown: ComboSkillCooldownReadiness): boolean {
+/** 原生 Skill.CheckCd：存在就绪计时器，或最大已过时间尚未到 startCdTime。 */
+export function isSkillCooldownReady(cooldown: SkillCooldownReadiness): boolean {
   if (cooldown.oneReady) return true;
   if (!Number.isFinite(cooldown.maxPassedTime) || !Number.isFinite(cooldown.startCdFrame))
-    throw new Error('combo condition cooldown values must be finite');
+    throw new Error('skill cooldown values must be finite');
   return (
     Math.fround(cooldown.maxPassedTime) <
     Math.fround(Math.fround(cooldown.startCdFrame) / COMBAT_FRAMES_PER_SECOND)

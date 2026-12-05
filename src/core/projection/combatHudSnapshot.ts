@@ -1,4 +1,4 @@
-import { numericPassiveUiChanges } from './operatorPassiveUiTimelineViz';
+import { numericPassiveUiChanges, passiveBuffCounterValue } from './operatorPassiveUiTimelineViz';
 import type {
   NumericPassiveUiDefinition,
   LiinoPassiveUiDefinition,
@@ -337,23 +337,17 @@ function passiveUiSnapshotsAtFrame(
         if (entry.frame > frame || entry.targetId !== operatorId) continue;
         const buffId = stringData(entry.data, 'buffId');
         if (buffId === undefined || !counts.has(buffId)) continue;
-        if (entry.event === 'BuffApplied') {
-          counts.set(buffId, Math.max(0, Math.round(numberData(entry.data, 'layers') ?? 1)));
-        } else if (entry.event === 'BuffFinished' || entry.event === 'BuffReleased')
-          counts.set(buffId, 0);
+        const maximum =
+          buffId === definition.pointBuffId ? definition.maximumPoints : definition.maximumArrows;
+        const count = passiveBuffCounterValue(entry, maximum);
+        if (count !== undefined) counts.set(buffId, count);
       }
       result.set(operatorId, {
         kind: 'buffCounters',
         appearance: definition.appearance,
-        reserveArrows: Math.min(
-          definition.maximumArrows,
-          counts.get(definition.reserveArrowBuffId) ?? 0,
-        ),
-        battleArrows: Math.min(
-          definition.maximumArrows,
-          counts.get(definition.battleArrowBuffId) ?? 0,
-        ),
-        points: Math.min(definition.maximumPoints, counts.get(definition.pointBuffId) ?? 0),
+        reserveArrows: counts.get(definition.reserveArrowBuffId) ?? 0,
+        battleArrows: counts.get(definition.battleArrowBuffId) ?? 0,
+        points: counts.get(definition.pointBuffId) ?? 0,
         maximumArrows: definition.maximumArrows,
         maximumPoints: definition.maximumPoints,
       });

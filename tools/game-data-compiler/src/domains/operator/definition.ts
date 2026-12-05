@@ -1421,6 +1421,7 @@ function compileOperatorBuffSkillSlotReplacements(
             skillSlotKey: skillSlotKey,
             targetSkillKey,
             revertedSkillKey,
+            ...(action.overrideCacheTime ? { cacheTimeSeconds: action.cacheTime.value } : {}),
             inheritOriginSkillCooldownProgress: action.inheritOriginSkillCooldownProgress,
           });
         }

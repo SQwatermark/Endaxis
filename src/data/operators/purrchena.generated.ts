@@ -7782,6 +7782,7 @@ const purrchenaBuff3: SkillBuffDefinition = {
       skillSlotKey: 'battleSkill',
       targetSkillKey: 'chr_0038_purrche_normal_skill_counter',
       revertedSkillKey: 'chr_0038_purrche_normal_skill',
+      cacheTimeSeconds: 1,
       inheritOriginSkillCooldownProgress: false,
     },
   ],

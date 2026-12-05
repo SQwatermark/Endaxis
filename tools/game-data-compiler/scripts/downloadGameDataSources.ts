@@ -29,6 +29,8 @@ export interface DownloadArguments {
   readonly version?: string;
   /** 由调用方声明；未知时保留 null，不伪装成已证明与 AKEDB 同版本。 */
   readonly localVersion?: string;
+  /** 按当前 AKEDB 索引核对上次来源快照中的 JSON。 */
+  readonly reuseSourceRoot?: string;
   readonly sourceCatalog: string;
   readonly output: string;
   readonly workers: number;
@@ -113,13 +115,21 @@ export async function downloadGameDataSources(args: DownloadArguments): Promise<
   if (stagingWorkspace) await fs.mkdir(staging);
 
   try {
-    async function resource(logicalPath: string, tableName?: string): Promise<ResourceBytes> {
+    async function resource(
+      logicalPath: string,
+      destination: string,
+      tableName?: string,
+    ): Promise<ResourceBytes> {
       let reason = akedb ? 'not-in-akedb-index' : undefined;
       if (akedb && (tableName || akedb.assets.json.has(logicalPath))) {
         try {
           const item = tableName
             ? await akedb.table(tableName)
-            : await akedb.asset('json', logicalPath);
+            : await akedb.asset(
+                'json',
+                logicalPath,
+                args.reuseSourceRoot && path.resolve(args.reuseSourceRoot, destination),
+              );
           if (
             tableName !== 'GlobalConst' ||
             typeof (parseJson(item.content) as Record<string, unknown>).maxDashEnergyLimit ===
@@ -144,7 +154,7 @@ export async function downloadGameDataSources(args: DownloadArguments): Promise<
     }
 
     async function save(logicalPath: string, destination: string, tableName?: string) {
-      const item = await resource(logicalPath, tableName);
+      const item = await resource(logicalPath, destination, tableName);
       parseJson(item.content);
       await writeAtomicBytes(path.join(staging, destination), item.content);
       const { content, ...identity } = item;
@@ -318,6 +328,7 @@ export function parseArguments(values: readonly string[]): DownloadArguments {
     '--cdn',
     '--version',
     '--local-version',
+    '--reuse-source-root',
     '--source-catalog',
     '--output',
     '--workers',
@@ -336,6 +347,9 @@ export function parseArguments(values: readonly string[]): DownloadArguments {
     sourceMode: result.get('--source-mode') === 'local-only' ? 'local-only' : 'hybrid',
     cdn: result.get('--cdn') ?? DEFAULT_CDN,
     version: result.get('--version') ?? 'latest',
+    ...(result.has('--reuse-source-root')
+      ? { reuseSourceRoot: path.resolve(result.get('--reuse-source-root')!) }
+      : {}),
     ...(result.has('--local-version') ? { localVersion: result.get('--local-version')! } : {}),
     sourceCatalog: path.resolve(
       result.get('--source-catalog') ??

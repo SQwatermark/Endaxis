@@ -124,6 +124,7 @@ function reachInput(): ProjectileFixture {
       callbacks: [{ event: 'reach', enabled: true, skillId: 'callback' }],
     },
     runtime: {
+      faction: 'good',
       projectileId: 'projectile',
       decodeStatus: 'complete',
       activeSkills: {
@@ -167,6 +168,14 @@ it('未支持的投射物来源不能默认为 Source', () => {
     projectileSource: parseTargetReferenceSource(targetFixture('Target'), 'fixture.source'),
   };
   expect(() => projectFixture(input)).toThrow('projectile source must resolve to Source or Owner');
+});
+
+it('参与模拟的投射物缺少阵营时指出发射动作和投射物', () => {
+  const input = reachInput();
+  input.runtime = { ...input.runtime, faction: undefined };
+  expect(() => projectFixture(input)).toThrow(
+    'fixture.launch: missing faction for projectile projectile',
+  );
 });
 
 it('场景无额外可命中物时仍向常规目标发射', () => {

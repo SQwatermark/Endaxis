@@ -1,5 +1,5 @@
 /**
- * 从战斗事实回执投影技能执行期间已经发生的失败。
+ * 从战斗事实回执投影技能执行期间的扣费问题，包括强制执行时的资源不足。
  * 本层不读取资源状态；诊断位置与原因完全来自运行时记录的回执。
  */
 import type { CombatReceiptEntry } from '../combat/receipt/combatReceipt';
@@ -19,8 +19,11 @@ export interface SkillExecutionDiagnostic {
   readonly receiptSequences: readonly number[];
 }
 
-function readReason(event: string): SkillExecutionDiagnosticReason | undefined {
-  if (event === 'SkillCostRejected') return 'costPaymentRejected';
+export function readSkillExecutionDiagnosticReason(
+  event: string,
+): SkillExecutionDiagnosticReason | undefined {
+  if (event === 'SkillCostRejected' || event === 'SkillCostUnavailableAtPayment')
+    return 'costPaymentRejected';
   return undefined;
 }
 
@@ -28,5 +31,5 @@ function readReason(event: string): SkillExecutionDiagnosticReason | undefined {
 export function projectSkillExecutionDiagnostics(
   entries: readonly CombatReceiptEntry[],
 ): readonly SkillExecutionDiagnostic[] {
-  return reduceSkillDiagnostics(entries, readReason);
+  return reduceSkillDiagnostics(entries, readSkillExecutionDiagnosticReason);
 }

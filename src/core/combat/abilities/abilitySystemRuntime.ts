@@ -687,10 +687,12 @@ export class AbilitySystemRuntime implements FrameRuntime {
   }
 
   resolvePlayerSkillSlot(input: Exclude<PlayerSkillInput, 'basicAttack'>): string | undefined {
+    return this.playerSkillSlotState(input)?.currentSkillKey;
+  }
+
+  playerSkillSlotState(input: Exclude<PlayerSkillInput, 'basicAttack'>) {
     const route = this.#playerActionRoutes?.[input];
-    return route?.kind === 'skillSlot'
-      ? this.currentSkillKeyForSlot(route.skillSlotKey)
-      : undefined;
+    return route?.kind === 'skillSlot' ? this.#requireSkillSlot(route.skillSlotKey) : undefined;
   }
 
   /** 原生槽位成员关系；与技能库的展示组无关。 */
@@ -700,19 +702,25 @@ export class AbilitySystemRuntime implements FrameRuntime {
 
   /** 读取当前槽位身份；未知槽位不回退为基础技能。 */
   currentSkillKeyForSlot(skillSlotKey: string): string {
+    return this.#requireSkillSlot(skillSlotKey).currentSkillKey;
+  }
+
+  #requireSkillSlot(skillSlotKey: string) {
     const group = this.runtimeState.skillSlotGroups.get(skillSlotKey);
     if (group === undefined) {
       throw new Error(`unknown ability skill slot group '${skillSlotKey}'`);
     }
-    return group.currentSkillKey;
+    return group;
   }
 
   /** 换入时按原生槽位修改技能类型；撤销只还原槽位，不撤销既有类型写入。 */
-  changeSkillSlot(skillSlotKey: string, targetSkillKey: string, reverting = false): string {
-    const group = this.runtimeState.skillSlotGroups.get(skillSlotKey);
-    if (group === undefined) {
-      throw new Error(`unknown ability skill slot group '${skillSlotKey}'`);
-    }
+  changeSkillSlot(
+    skillSlotKey: string,
+    targetSkillKey: string,
+    reverting = false,
+    cacheTimeSeconds?: number,
+  ): string {
+    const group = this.#requireSkillSlot(skillSlotKey);
     if (!group.allowedSkillKeys.has(targetSkillKey)) {
       throw new Error(
         `skill '${targetSkillKey}' is not a variant of ability skill slot group '${skillSlotKey}'`,
@@ -730,6 +738,8 @@ export class AbilitySystemRuntime implements FrameRuntime {
       );
     }
     group.currentSkillKey = targetSkillKey;
+    if (cacheTimeSeconds === undefined) delete group.cacheTimeSeconds;
+    else group.cacheTimeSeconds = cacheTimeSeconds;
     return previousSkillKey;
   }
 
@@ -822,6 +832,14 @@ export class AbilitySystemRuntime implements FrameRuntime {
     finishAbilityBasicAttackMapping(this.runtimeState, registrationId);
   }
 
+  get breakingAttackSkillKey(): string | undefined {
+    const route = this.#playerActionRoutes?.basicAttack;
+    if (route?.kind !== 'basicAttack' || this.inAirMovement) return undefined;
+    return route.skillKeys.find(
+      key => this.runtimeState.nativeSkillTypeBySkillId.get(key) === 'breakingAttack',
+    );
+  }
+
   /** 按当前战场状态选择 Attack 命令的具体技能；手排块核对与实际按键输入共用。 */
   resolveBasicAttackCommand(finisherAvailable: boolean): AttackCommandResolution {
     const route = this.#playerActionRoutes?.basicAttack;
@@ -838,10 +856,8 @@ export class AbilitySystemRuntime implements FrameRuntime {
     }
 
     if (finisherAvailable) {
-      const finisher = [...this.runtimeState.nativeSkillTypeBySkillId].find(
-        ([key, type]) => type === 'breakingAttack' && route.skillKeys.includes(key),
-      );
-      if (finisher !== undefined) return { status: 'resolved', skillKey: finisher[0] };
+      const finisher = this.breakingAttackSkillKey;
+      if (finisher !== undefined) return { status: 'resolved', skillKey: finisher };
     }
     // 同优先级取首项，优先级顺序为 Buff、当前技能、接续偏移、模式和基础映射。
     const buff = this.runtimeState.buffBasicAttackMappings.entries().next();

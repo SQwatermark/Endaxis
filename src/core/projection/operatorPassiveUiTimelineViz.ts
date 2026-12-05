@@ -214,9 +214,16 @@ interface BuffCounterState {
   readonly points: number;
 }
 
-function counterValue(entry: CombatReceiptEntry, maximum: number): number | undefined {
-  if (entry.event !== 'BuffApplied') return undefined;
-  return normalizedNumericValue(numberData(entry.data, 'layers') ?? 1, maximum);
+export function passiveBuffCounterValue(
+  entry: CombatReceiptEntry,
+  maximum: number,
+): number | undefined {
+  if (entry.event === 'BuffFinished' || entry.event === 'BuffReleased') return 0;
+  if (entry.event === 'BuffApplied')
+    return normalizedNumericValue(numberData(entry.data, 'layers') ?? 1, maximum);
+  if (entry.event !== 'BuffStackChanged') return undefined;
+  const layers = numberData(entry.data, 'layers');
+  return layers === undefined ? undefined : normalizedNumericValue(layers, maximum);
 }
 
 function projectTyphoeaSegments(
@@ -256,10 +263,7 @@ function projectTyphoeaSegments(
     if (field === null) continue;
     const maximum =
       field === 'points' ? source.definition.maximumPoints : source.definition.maximumArrows;
-    const nextValue =
-      entry.event === 'BuffFinished' || entry.event === 'BuffReleased'
-        ? 0
-        : counterValue(entry, maximum);
+    const nextValue = passiveBuffCounterValue(entry, maximum);
     if (nextValue === undefined || state[field] === nextValue) continue;
     close(entry.frame);
     state = { ...state, [field]: nextValue };

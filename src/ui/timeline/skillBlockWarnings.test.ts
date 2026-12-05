@@ -28,45 +28,48 @@ describe('技能块告警文案', () => {
       format(['skillCommonTagUnavailable: Status/Immobilized/Frozen|Status/Immobilized/KnockDown']),
     ).toContain('干员处于倒地状态，尚不能释放技能。');
   });
-  it('按技能块读取不足当时的资源，沿用旧版文案与三位小数格式', () => {
-    const index = indexSkillResourceWarnings([
-      {
-        sequence: 0,
-        frame: 1,
-        time: 1 / 30,
-        event: 'SkillCostUnavailableAtStart',
-        data: { castId: 'battle', spNeed: 100, spCurrent: 99.12345 },
-      },
-      {
-        sequence: 1,
-        frame: 2,
-        time: 2 / 30,
-        event: 'SkillCostUnavailableAtStart',
-        data: { castId: 'ultimate', ultimateEnergyNeed: 240, ultimateEnergyCurrent: 12.5 },
-      },
-      {
-        sequence: 2,
-        frame: 2,
-        time: 2 / 30,
-        event: 'SkillCostRejected',
-        data: { castId: 'ultimate', ultimateEnergyNeed: 240, ultimateEnergyCurrent: 12.5 },
-      },
-    ]);
-    const render = (id: string, reasons: TimelineSkillDiagnosticReason[]) =>
-      formatSkillBlockWarnings({
-        reasons,
-        resourceWarnings: index.get(id),
-        skillLabel: '技能',
-        castLabel: () => undefined,
-        t: (key, values) => i18n.global.t(key, values ?? {}),
-      });
-    expect(render('battle', ['resourceUnavailable'])).toBe(
-      '技力不足，需要100，当前99.123\n模拟程序将强制执行技能。',
-    );
-    expect(render('ultimate', ['resourceUnavailable', 'costPaymentRejected'])).toBe(
-      '终结技能量不足，需要240，当前12.5\n模拟程序将强制执行技能。',
-    );
-  });
+  it.each(['SkillCostRejected', 'SkillCostUnavailableAtPayment'])(
+    '读取费用帧不足的资源并显示数值：%s',
+    event => {
+      const index = indexSkillResourceWarnings([
+        {
+          sequence: 0,
+          frame: 1,
+          time: 1 / 30,
+          event: 'SkillCostUnavailableAtStart',
+          data: { castId: 'battle', spNeed: 100, spCurrent: 99.12345 },
+        },
+        {
+          sequence: 1,
+          frame: 2,
+          time: 2 / 30,
+          event: 'SkillCostUnavailableAtStart',
+          data: { castId: 'ultimate', ultimateEnergyNeed: 240, ultimateEnergyCurrent: 12.5 },
+        },
+        {
+          sequence: 2,
+          frame: 2,
+          time: 2 / 30,
+          event,
+          data: { castId: 'ultimate', ultimateEnergyNeed: 240, ultimateEnergyCurrent: 12.5 },
+        },
+      ]);
+      const render = (id: string, reasons: TimelineSkillDiagnosticReason[]) =>
+        formatSkillBlockWarnings({
+          reasons,
+          resourceWarnings: index.get(id),
+          skillLabel: '技能',
+          castLabel: () => undefined,
+          t: (key, values) => i18n.global.t(key, values ?? {}),
+        });
+      expect(render('battle', ['resourceUnavailable'])).toBe(
+        '技力不足，需要100，当前99.123\n模拟程序将强制执行技能。',
+      );
+      expect(render('ultimate', ['resourceUnavailable', 'costPaymentRejected'])).toBe(
+        '终结技能量不足，需要240，当前12.5\n模拟程序将强制执行技能。',
+      );
+    },
+  );
   it('通过技能库反向索引显示实际操作段名称，无入口时使用通用提示', () => {
     const render = (actualSkillLabel: (id: string) => string | undefined) =>
       formatSkillBlockWarnings({

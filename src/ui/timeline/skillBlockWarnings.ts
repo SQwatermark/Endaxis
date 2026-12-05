@@ -1,7 +1,10 @@
 /** 把模拟告警转换成玩家能读懂的技能块提示；技能名称由时间轴提供，内部诊断保留在回执中。 */
 import type { TimelineSkillDiagnosticReason } from './useScenarioSimulation';
 import type { SkillAvailabilityDiagnosticReason } from '../../core/projection/skillAvailabilityDiagnostics';
-import type { SkillExecutionDiagnosticReason } from '../../core/projection/skillExecutionDiagnostics';
+import {
+  readSkillExecutionDiagnosticReason,
+  type SkillExecutionDiagnosticReason,
+} from '../../core/projection/skillExecutionDiagnostics';
 import type { ComboWindowDiagnosticReason } from '../../core/projection/comboWindowDiagnostics';
 import type { CombatReceiptEntry } from '../../core/combat/receipt/combatReceipt';
 
@@ -18,9 +21,7 @@ export function indexSkillResourceWarnings(
     const reason =
       entry.event === 'SkillCostUnavailableAtStart'
         ? 'resourceUnavailable'
-        : entry.event === 'SkillCostRejected'
-          ? 'costPaymentRejected'
-          : undefined;
+        : readSkillExecutionDiagnosticReason(entry.event);
     const castId = entry.data?.castId;
     if (reason === undefined || typeof castId !== 'string') continue;
     const warnings = result.get(castId) ?? {};

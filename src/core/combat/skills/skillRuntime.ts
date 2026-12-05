@@ -888,12 +888,7 @@ export class SkillRuntime {
       this.record('CombatConditionEvaluated', { kind: route.condition.kind, passed });
       if (!passed) return false;
     }
-    const cooldownReserved = this.#cooldown.tryReserve();
-    if (this.#cooldown.snapshot.configured) {
-      this.record(cooldownReserved ? 'SkillCooldownReserved' : 'SkillCooldownUnavailableAtStart', {
-        remainingFrames: this.#cooldown.snapshot.remainingFrames,
-      });
-    }
+    this.#reserveCastCooldown();
     const executeRoute = () => {
       if (route.asSkillCast) {
         beforeCastStart?.();
@@ -924,15 +919,19 @@ export class SkillRuntime {
     return true;
   }
 
+  #reserveCastCooldown(): void {
+    const cooldownReserved = this.#cooldown.tryReserve();
+    const { configured, remainingFrames } = this.#cooldown.snapshot;
+    if (!configured) return;
+    if (cooldownReserved) this.record('SkillCooldownReserved', { remainingFrames });
+    else if (!this.#cooldown.canCast)
+      this.record('SkillCooldownUnavailableAtStart', { remainingFrames });
+  }
+
   tryStart(): boolean {
     if (this.#execution.state === 'casting')
       throw new Error(`skill '${this.#program.skillId}' is casting`);
-    const cooldownReserved = this.#cooldown.tryReserve();
-    if (this.#cooldown.snapshot.configured) {
-      this.record(cooldownReserved ? 'SkillCooldownReserved' : 'SkillCooldownUnavailableAtStart', {
-        remainingFrames: this.#cooldown.snapshot.remainingFrames,
-      });
-    }
+    this.#reserveCastCooldown();
     if (!this.#execution.preparedSkipApplyCost) {
       const startCosts = this.#resolvedCosts();
       if (!this.#canPay(startCosts))
@@ -1126,6 +1125,8 @@ export class SkillRuntime {
   ): boolean {
     const costs = this.#resolvedCosts(paymentContext.preparationCast);
     if (this.#dependencies.resources === null) this.#requireNoResourceCost(costs);
+    if (paymentContext.forceTimelinePayment && !this.#canPay(costs))
+      this.#recordCostUnavailable('SkillCostUnavailableAtPayment', costs);
     const payment =
       this.#dependencies.resources === null
         ? { paid: true, nonReturnedSpCost: 0, changes: [] }

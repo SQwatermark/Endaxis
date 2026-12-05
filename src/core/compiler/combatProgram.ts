@@ -33,6 +33,7 @@ import type {
   SkillBuffDefinition,
   SkillBuffIgniteEventResponse,
   SkillBuffLifecycleSequences,
+  SkillBuffSlotReplacement,
   SkillGlobalBuffDefinition,
   SkillType,
   StatusModifierDefinition,
@@ -327,7 +328,8 @@ export interface ResolvedCombatStepParameters {
   openComboWindow: CompiledStepParameters['openComboWindow'];
   playAnimation: CompiledStepParameters['playAnimation'];
   showComboRingQte: CompiledStepParameters['showComboRingQte'];
-  changeSkillSlot: CompiledStepParameters['changeSkillSlot'];
+  changeSkillSlot: CompiledStepParameters['changeSkillSlot'] &
+    Pick<SkillBuffSlotReplacement, 'cacheTimeSeconds'>;
   overrideBasicAttackMapping: CompiledStepParameters['overrideBasicAttackMapping'];
   overrideMultiDashLimit: CompiledStepParameters['overrideMultiDashLimit'];
   changePlayerActionMode: CompiledStepParameters['changePlayerActionMode'];

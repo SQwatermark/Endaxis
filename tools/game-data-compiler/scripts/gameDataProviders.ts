@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { pathToFileURL } from 'node:url';
 import { requireRecord, requireString } from '../src/source/primitives.ts';
 
 export const DEFAULT_CDN = 'https://data.akedata.wiki';
@@ -103,9 +105,29 @@ export class AkedbSnapshot {
     return { ...resource, provider: 'akedb', version: this.version };
   }
 
-  async asset(kind: 'json' | 'images', assetPath: string): Promise<ResourceBytes> {
+  async asset(
+    kind: 'json' | 'images',
+    assetPath: string,
+    cachedFile?: string,
+  ): Promise<ResourceBytes> {
     const record = this.assets[kind].get(assetPath);
     if (!record) throw new Error(`AKEDB asset not indexed: ${assetPath}`);
+    const matches = (bytes: Uint8Array) =>
+      bytes.byteLength === record.size &&
+      createHash('md5').update(bytes).digest('hex') === record.md5;
+    if (cachedFile) {
+      const cached = await readFile(cachedFile).catch(error => {
+        if (error.code === 'ENOENT') return undefined;
+        throw error;
+      });
+      if (cached && matches(cached))
+        return {
+          content: cached,
+          source: pathToFileURL(cachedFile).href,
+          provider: 'akedb',
+          version: record.version,
+        };
+    }
     const prefix = kind === 'json' ? 'public/Json' : 'public/images';
     const resource = await fetchBytes(
       this.base,
@@ -113,10 +135,7 @@ export class AkedbSnapshot {
       false,
       record.md5,
     );
-    if (
-      resource.content.byteLength !== record.size ||
-      createHash('md5').update(resource.content).digest('hex') !== record.md5
-    ) {
+    if (!matches(resource.content)) {
       throw new Error(`AKEDB asset hash/size mismatch: ${assetPath}; no fallback permitted`);
     }
     return { ...resource, provider: 'akedb', version: record.version };

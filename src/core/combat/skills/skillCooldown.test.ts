@@ -49,28 +49,32 @@ describe('SkillCooldown', () => {
     cooldown.overrideByTimeline(true);
     expect(cooldown.snapshot.ready).toBe(true);
   });
-  it('连携资格快照只接受完整单充能配置，经过时间由配置帧换成秒', () => {
-    expect(new SkillCooldown().comboConditionSnapshot).toBeNull();
-    expect(new SkillCooldown(300).comboConditionSnapshot).toBeNull();
+  it('冷却确认前允许施放，确认后等待恢复；HUD就绪仍按计时器显示', () => {
+    expect(new SkillCooldown().castReadiness).toBeNull();
+    expect(new SkillCooldown(300).castReadiness).toBeNull();
     const cooldown = new SkillCooldown(300, 30);
-    expect(cooldown.comboConditionSnapshot).toEqual({
+    expect(cooldown.castReadiness).toEqual({
       oneReady: true,
       maxPassedTime: 0,
       startCdFrame: 30,
     });
     cooldown.tryReserve();
+    expect(cooldown.canCast).toBe(true);
+    expect(cooldown.ready).toBe(false);
     cooldown.advance(29.5);
-    expect(cooldown.comboConditionSnapshot).toEqual({
+    expect(cooldown.castReadiness).toEqual({
       oneReady: false,
       maxPassedTime: 29.5 / 30,
       startCdFrame: 30,
     });
     cooldown.advance(0.5);
-    expect(cooldown.comboConditionSnapshot?.maxPassedTime).toBe(1);
+    expect(cooldown.canCast).toBe(false);
+    expect(cooldown.castReadiness?.maxPassedTime).toBe(1);
     cooldown.setProgress(0.5);
-    expect(cooldown.comboConditionSnapshot?.maxPassedTime).toBe(5);
+    expect(cooldown.castReadiness?.maxPassedTime).toBe(5);
     cooldown.advance(150);
-    expect(cooldown.comboConditionSnapshot?.oneReady).toBe(true);
+    expect(cooldown.canCast).toBe(true);
+    expect(cooldown.castReadiness?.oneReady).toBe(true);
   });
   it('reserves, advances and becomes ready at the configured frame', () => {
     const cooldown = new SkillCooldown(4, 0);

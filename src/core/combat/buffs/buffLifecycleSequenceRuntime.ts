@@ -255,6 +255,9 @@ class BuffSkillSlotReplacementAction<Key extends string> implements BuffDuringEn
           parameters: {
             skillSlotKey: replacement.skillSlotKey,
             targetSkillKey: replacement.targetSkillKey,
+            ...(replacement.cacheTimeSeconds === undefined
+              ? {}
+              : { cacheTimeSeconds: replacement.cacheTimeSeconds }),
             inheritOriginSkillCooldownProgress: replacement.inheritOriginSkillCooldownProgress,
           },
         });

@@ -403,6 +403,7 @@ export function validateBuffDefinition(
                   'targetSkillKey',
                   'revertedSkillKey',
                   'inheritOriginSkillCooldownProgress',
+                  'cacheTimeSeconds',
                 ].includes(key)
               ) {
                 push(out, `${replacementPath}.${key}`, 'unknown skill slot replacement field');
@@ -410,6 +411,12 @@ export function validateBuffDefinition(
             }
             requireString(replacement, 'skillSlotKey', replacementPath, out);
             requireString(replacement, 'targetSkillKey', replacementPath, out);
+            const cacheTime = replacement.cacheTimeSeconds;
+            if (
+              cacheTime !== undefined &&
+              (typeof cacheTime !== 'number' || !Number.isFinite(cacheTime) || cacheTime < 0)
+            )
+              push(out, `${replacementPath}.cacheTimeSeconds`, 'expected non-negative seconds');
             requireString(replacement, 'revertedSkillKey', replacementPath, out);
             if (typeof replacement.inheritOriginSkillCooldownProgress !== 'boolean') {
               push(

@@ -13,7 +13,7 @@ import type { RuntimeTargetRef } from '../../game-data/logicalAbilityEntity';
 import type { AbilityEventRegistration } from '../events/abilityEventDispatcher';
 import { ActionBlackboard, type ActionBlackboardValue } from '../actions/actionBlackboard';
 import { CombatActionSequenceRuntime } from '../actions/combatActionSequenceRuntime';
-import { isComboTriggerReady, type ComboSkillCooldownReadiness } from './skillCooldownExecution';
+import { isSkillCooldownReady, type SkillCooldownReadiness } from './skillCooldownExecution';
 import {
   hasAbilityEventActionContextBinding,
   resolveAbilityEventActionContextBinding,
@@ -46,7 +46,7 @@ export interface ComboConditionRegistration {
   /** InSilence 查询或显式无沉默场景投影，不在此猜 Tag ID。 */
   readonly isOwnerSilenced: () => boolean;
   /** 每次读取当前 ComboSkill 槽位及其计时器，不能缓存替换前的技能。缺失返回 null。 */
-  readonly currentComboCooldown: () => ComboSkillCooldownReadiness | null;
+  readonly currentComboCooldown: () => SkillCooldownReadiness | null;
   /** ID 到实体身份的显式解析；不能把未知 ID 默认当成角色或敌人。 */
   readonly resolveTarget: (entityId: string) => RuntimeTargetRef;
   readonly onPending: (pending: PendingComboCondition) => void;
@@ -103,7 +103,7 @@ export class ComboSkillConditionRuntime {
       const cooldown = options.currentComboCooldown();
       if (cooldown === null)
         throw new Error('combo condition requires current ComboSkill cooldown');
-      if (!isComboTriggerReady(cooldown)) continue;
+      if (!isSkillCooldownReady(cooldown)) continue;
 
       const binding = resolveAbilityEventActionContextBinding(event);
       if (binding === undefined) throw new Error(`unaudited action context for '${event.event}'`);

@@ -15,6 +15,7 @@ export interface SkillSlotOperationExecutorOptions {
     skillSlotKey: string,
     targetSkillKey: string,
     inheritOriginSkillCooldownProgress: boolean,
+    cacheTimeSeconds?: number,
   ) => void;
   readonly replaceSkillSlot?: (parameters: {
     readonly skillSlotKey: string;
@@ -151,6 +152,7 @@ export class SkillSlotOperationExecutor implements CombatOperationExecutor {
         step.parameters.skillSlotKey,
         step.parameters.targetSkillKey,
         step.parameters.inheritOriginSkillCooldownProgress ?? false,
+        step.parameters.cacheTimeSeconds,
       );
     }
     return true;

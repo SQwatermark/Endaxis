@@ -90,6 +90,23 @@ async function setup() {
 }
 
 describe('AKEDB 优先、VFS 补缺', () => {
+  it('从旧快照复用与当前索引一致的 JSON，同大小但 MD5 不符时重新下载', async () => {
+    const { root, args, bodies, requests } = await setup();
+    const reuseSourceRoot = path.join(root, 'old');
+    const cached = path.join(reuseSourceRoot, 'SkillData/a.json');
+    const url = '/public/Json/SkillData/a.json';
+    const content = String(bodies[url]);
+    await fs.mkdir(path.dirname(cached), { recursive: true });
+    await fs.writeFile(cached, content);
+    await downloadGameDataSources({ ...args, reuseSourceRoot });
+    expect(requests.some(u => u.pathname === url)).toBe(false);
+    expect(await fs.readFile(path.join(args.output, 'SkillData/a.json'), 'utf8')).toBe(content);
+    await fs.writeFile(cached, content.replace('Active', 'broken'));
+    const output = path.join(root, 'refreshed');
+    await downloadGameDataSources({ ...args, reuseSourceRoot, output });
+    expect(requests.filter(u => u.pathname === url)).toHaveLength(1);
+    expect(await fs.readFile(path.join(output, 'SkillData/a.json'), 'utf8')).toBe(content);
+  });
   it('清单并集、同名 CDN 优先，逐文件记录版本、补缺原因与哈希', async () => {
     const { args, requests } = await setup();
     await downloadGameDataSources(args);

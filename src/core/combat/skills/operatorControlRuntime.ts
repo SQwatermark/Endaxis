@@ -27,6 +27,7 @@ export interface OperatorControlRuntimeOptions {
   readonly configuration?: OperatorControlConfiguration;
   /** 未提供场景配置的独立运行环境可以直接提供控制查询。 */
   readonly readControl?: (operatorId: string, frame: number) => boolean;
+  readonly isInPresentation?: () => boolean;
   /** 身份变化前结算双方的个人切人冷却。 */
   readonly switching?: (leaving: string, entering: string) => void;
   /** 实际进入或退出主控时清理角色输入状态；先于切人事件执行。 */
@@ -138,6 +139,18 @@ export class OperatorControlRuntime implements FrameRuntime {
     }
     const leaving = changes.find(([, controlled]) => !controlled)?.[0];
     const entering = changes.find(([, controlled]) => controlled)?.[0];
+    if (changes.length && this.options.isInPresentation?.()) {
+      if (input.kind === 'recorded') return false;
+      if (input.kind === 'manual') {
+        this.options.receipt.record({
+          frame: this.options.clock.frame,
+          time: this.options.clock.time,
+          event: 'ControlInputBlockedByPresentation',
+          sourceId: entering ?? leaving,
+          data: { switchKind: input.kind },
+        });
+      }
+    }
     if (input.kind === 'recorded' && (leaving === undefined || entering === undefined))
       return false;
     // 初始选择、清空主控及重复选择不构成两个干员之间的切换。

@@ -923,6 +923,10 @@ export function analyzeStepUsage(
       return effect();
     case 'overrideMultiDashLimit':
       return effect([step.parameters.dashCount]);
+    case 'overrideBasicAttackMapping':
+      return effect(
+        step.parameters.cacheTimeSeconds === undefined ? [] : [step.parameters.cacheTimeSeconds],
+      );
     case 'changeSkillSlot':
       return effect(
         step.parameters.durationSeconds === undefined ? [] : [step.parameters.durationSeconds],
@@ -969,7 +973,6 @@ export function analyzeStepUsage(
     case 'markCurrentSkillCanInterrupt':
     case 'reachSkillOperableBoundary':
     case 'markCurrentSkillCanDash':
-    case 'overrideBasicAttackMapping':
     case 'disableNormalSkill':
     case 'limitMovementGait':
     case 'changePlayerActionMode':

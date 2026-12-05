@@ -299,7 +299,13 @@ it('别礼原生基础被动拒绝通用回能，保留专属回能与不足能�
     resources,
   }).simulate(scenario, 110);
   expect(JSON.stringify(scenario)).toBe(before);
-  expect(result.executionDiagnostics).toEqual([]);
+  expect(result.executionDiagnostics).toEqual([
+    expect.objectContaining({
+      frame: 100,
+      sourceId: 'last-rite',
+      reasons: ['costPaymentRejected'],
+    }),
+  ]);
   expect(result.receiptEntries).toContainEqual(
     expect.objectContaining({
       event: 'BuffApplied',
@@ -588,6 +594,7 @@ it.each([
       'tangtang',
       ultimateFrame === undefined ? [] : [['ultimate', 'ultimate', ultimateFrame]],
     );
+    scenario.tracks[1]!.initialState.ultimateEnergy = 90;
     const result = await new ScenarioSimulationService({
       index: gameDataRepository,
       spellInflictionSettings: skillSettings,
@@ -763,6 +770,7 @@ it('赫拉芬格战技附着增益使用全局时钟，被全屏终结技顺延'
     owner.operator!.talentStates = { '0': 2, '1': 2 };
     scenario.tracks[0] = owner;
     scenario.tracks[1] = track('tangtang', withUltimate ? [['ultimate', 'ultimate', 200]] : []);
+    scenario.tracks[1]!.initialState.ultimateEnergy = 90;
     const before = JSON.stringify(scenario);
     const result = await new ScenarioSimulationService({
       index: gameDataRepository,
@@ -861,6 +869,7 @@ it.each([true, false])('诀集束攻击仅由主控重击触发（主控=%s）',
   scenario.battle.automaticControlSwitches = false;
   scenario.tracks[0] = track('arcane', [['ultimate', 'ultimate', 1]]);
   scenario.tracks[1] = track('last-rite', [['basicAttack', 'basicAttack4', 100]]);
+  scenario.tracks[0]!.initialState.ultimateEnergy = 100;
   scenario.markers = [
     ...scenario.markers.filter(marker => marker.kind !== 'controlSwitch'),
     {
@@ -907,6 +916,7 @@ it('秘仪在本地58帧命中，队友即时连携的全局膨胀仍可延后�
   for (const withCombo of [false, true]) {
     const scenario = createEmptyScenario('arcana-global-clock', '秘仪与队友连携');
     scenario.tracks[0] = track('arcane', [['ultimate', 'arcana', 1]]);
+    scenario.tracks[0]!.initialState.ultimateEnergy = 100;
     scenario.tracks[0]!.operator!.talentStates = { '0': 2, '1': 2 };
     // The public axis uses the will branch; an unequipped Arcane takes the intellect branch.
     scenario.tracks[0]!.gears = {
@@ -965,7 +975,10 @@ it('低温症的15秒寿命按全局时钟推进，被队友终结技全屏膨�
     scenario.tracks[1]!.skillCasts.forEach((cast, index) => {
       cast.id = `attachment:${index}`;
     });
-    if (withUltimate) scenario.tracks[2] = track('tangtang', [['ultimate', 'ultimate', 850]]);
+    if (withUltimate) {
+      scenario.tracks[2] = track('tangtang', [['ultimate', 'ultimate', 850]]);
+      scenario.tracks[2].initialState.ultimateEnergy = 90;
+    }
     const before = JSON.stringify(scenario);
     const run = await new ScenarioSimulationService({
       index: gameDataRepository,

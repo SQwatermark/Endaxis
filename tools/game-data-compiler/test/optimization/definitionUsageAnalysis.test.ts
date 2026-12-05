@@ -71,6 +71,16 @@ describe('黑板用途的读取对象', () => {
         },
         ['first', 'second'],
       ],
+      [
+        {
+          kind: 'overrideBasicAttackMapping',
+          parameters: {
+            skillIds: ['attack2'],
+            cacheTimeSeconds: { kind: 'blackboard', key: 'buffer' },
+          },
+        },
+        ['buffer'],
+      ],
       [{ kind: 'finishOwner', parameters: { targets: query('range') } }, ['range']],
       [{ kind: 'interruptCurrentSkill', parameters: { targets: query('range') } }, ['range']],
       [

@@ -3,6 +3,32 @@ import { expect, it } from 'vitest';
 import { CombatClock } from '../time/combatClock';
 import { OperatorControlRuntime } from './operatorControlRuntime';
 
+it('演出中拒绝按键切人，手排切人仍执行且产生诊断', () => {
+  const receipt = new CombatReceiptCollector();
+  const state = new Map([
+    ['a', true],
+    ['b', false],
+  ]);
+  const control = new OperatorControlRuntime({
+    clock: new CombatClock(),
+    state,
+    receipt,
+    isInPresentation: () => true,
+  });
+  control.tryApplyPlayerInput('b', 0);
+  expect(state.get('a')).toBe(true);
+  expect(receipt.entries).toHaveLength(0);
+  control.applyInput('b');
+  expect(state.get('b')).toBe(true);
+  expect(receipt.entries).toEqual([
+    expect.objectContaining({
+      event: 'ControlInputBlockedByPresentation',
+      sourceId: 'b',
+      data: { switchKind: 'manual' },
+    }),
+  ]);
+});
+
 it('切人通知中的条件查询始终看到完整的新主控身份', () => {
   const clock = new CombatClock();
   const seen: { owner: string; controlled: string[] }[] = [];

@@ -10,6 +10,7 @@ import { perlica } from '../../../data/operators/perlica.generated';
 import { rossi } from '../../../data/operators/rossi.generated';
 import { ardelia } from '../../../data/operators/ardelia.generated';
 import { minghe } from '../../../data/operators/minghe.generated';
+import { lifeng } from '../../../data/operators/lifeng.generated';
 import { lastRite } from '../../../data/operators/last-rite.generated';
 import { laevatain } from '../../../data/operators/laevatain.generated';
 import { akekuri } from '../../../data/operators/akekuri.generated';
@@ -366,6 +367,49 @@ describe('录制操作与手排共用战斗', () => {
     const sameFrame = replayBattleInputRecording(service, written, input);
     expect(sameFrame.skills).toEqual([]);
   });
+  it('黎风连携在冷却确认前可以接受录制输入，且不会重复预留冷却或误报', () => {
+    const scenario = scene([lifeng]);
+    scenario.battle.durationFrames = 165;
+    scenario.tracks[0]!.skillCasts = [
+      {
+        id: 'battle',
+        source: {
+          kind: 'operatorSkill',
+          skillGroupKey: 'battleSkill',
+          skillKey: 'chr_0015_lifeng_normal_skill',
+        },
+        placement: { startFrame: 0 },
+      },
+      {
+        id: 'heavy',
+        source: {
+          kind: 'operatorSkill',
+          skillGroupKey: 'basicAttack',
+          skillKey: 'chr_0015_lifeng_attack5',
+        },
+        placement: { startFrame: 90 },
+      },
+    ];
+    scenario.markers.push({
+      id: 'cooldown',
+      kind: 'comboCooldownControl',
+      owner: { scope: 'team' },
+      mode: 'cooldown',
+      frame: 148,
+    });
+    const replay = replayBattleInputRecording(
+      service,
+      scenario,
+      commands([{ timeUs: 5_000_000, press: ['KeyE'] }]),
+    );
+    expect(replay.skills).toMatchObject([{ action: 'comboSkill', frame: 150 }]);
+    const events = [...replay.session.runtime.readHistory().entries()]
+      .filter(e => e.data?.castId === replay.skills[0]!.castId)
+      .map(e => e.event);
+    expect(events).toContain('SkillStarted');
+    expect(events).not.toContain('SkillCooldownUnavailableAtStart');
+    expect(events).not.toContain('SkillCooldownReserved');
+  });
   it('独立终结技在按下时直接尝试；无法支付时没有战技回退，松开不重发', () => {
     const scenario = scene([rossi, perlica]);
     const input = commands([
@@ -423,22 +467,77 @@ describe('录制操作与手排共用战斗', () => {
         },
       ];
       const frame = 27;
+      const first = firstScenarioEnemy(scenario);
+      scenario.level = {
+        kind: 'multiEnemies',
+        enemies: [first, { ...structuredClone(first), id: 'enemy:second' }],
+      };
+      scenario.markers.push({
+        kind: 'enemyTargetSwitch',
+        id: 'retarget',
+        frame: frame + 1,
+        enemyId: 'enemy:second',
+      });
       const key = `Digit${index + 1}`;
       const input = commands([
         { timeUs: Math.floor(((frame - 1) * 1e6) / 30) + 1, press: [key] },
         { timeUs: Math.floor((frame * 1e6) / 30), release: [key] },
       ]);
-      const replay = replayBattleInputRecording(service, scenario, input);
+      const replay = replayBattleInputRecording(service, scenario, input, 0, {
+        endFrame: frame + 3,
+      });
       if (!controlled) expect(replay.skills).toEqual([]);
       else {
         expect(replay.skills).toHaveLength(1);
         expect(replay.skills[0]!.frame).toBeGreaterThan(frame);
         expect(replay.skills[0]!.frame).toBeLessThanOrEqual(frame + 2);
+        const skills = replay.session.runtime.readState().operators.get(perlica.slug)!.skills;
+        expect(
+          [...skills.values()].find(
+            skill => skill.execution.castStartFrame === replay.skills[0]!.frame,
+          )!.execution.inputTargets,
+        ).toEqual([{ kind: 'enemy', enemyId: first.id }]);
         expect(
           replayBattleInputRecording(service, scenario, input, 0, { fromFrame: frame + 1 }).skills,
         ).toEqual(replay.skills);
       }
     }
+  });
+  it('明河连携授予的二段战技沿用换槽 Buff 的半秒缓存', () => {
+    const scenario = scene([minghe]);
+    scenario.tracks[0]!.skillCasts = [
+      {
+        id: 'combo',
+        source: {
+          kind: 'operatorSkill',
+          action: 'comboSkill',
+          skillGroupKey: 'comboSkill',
+          skillKey: 'chr_0037_minghe_combo_skill',
+        },
+        placement: { startFrame: 0 },
+      },
+    ];
+    const timeline = service.createCombatSession(scenario);
+    timeline.advanceToFrame(100);
+    const changed = [...timeline.runtime.readHistory().entries()].find(
+      e =>
+        e.event === 'SkillSlotChanged' &&
+        e.data?.targetSkillKey === 'chr_0037_minghe_normalskill_2',
+    )!;
+    const frame = changed.frame + 1;
+    const timeUs = Math.floor((frame * 1e6) / 30);
+    const input = commands([
+      { timeUs: timeUs - 1, press: ['Digit1'] },
+      { timeUs, release: ['Digit1'] },
+    ]);
+    const pending = replayBattleInputRecording(service, scenario, input, 0, { endFrame: frame });
+    expect(pending.session.runtime.readState().inputs.pendingSlotSkill).toMatchObject({
+      skillId: 'chr_0037_minghe_normalskill_2',
+      remainingSeconds: 0.5,
+    });
+    const { skills } = replayBattleInputRecording(service, scenario, input);
+    expect(skills.map(s => s.skillId)).toEqual(['chr_0037_minghe_normalskill_2']);
+    expect(skills[0]!.frame - frame).toBeGreaterThan(3);
   });
   it('录制中再次施放同一战技会打断旧施放，固化前后的扣费与命中一致', () => {
     const scenario = scene([perlica]);

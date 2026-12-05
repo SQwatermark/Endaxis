@@ -118,7 +118,7 @@ const schema_12d2e6c473ae = { unionVariants: [{}, {}, {}, {}] } as const;
 const schema_84052e130a16 = { unionVariants: [{}, {}, {}, {}, {}, {}] } as const;
 const schema_ebdb00131bfd = { unionVariants: [{}, {}, {}, {}, {}, {}, {}] } as const;
 const schema_8959ee040d75 = { unionVariants: [{}, {}, {}, {}, {}, {}, {}, {}, {}] } as const;
-const schema_41975b1e106f = {
+const schema_eaa818819f5e = {
   skillSlotKey: {
     kind: 'string',
     referenceKind: 'skillSlot',
@@ -133,6 +133,11 @@ const schema_41975b1e106f = {
     kind: 'string',
     referenceKind: 'skill',
     description: 'Buff 停用或结束时恢复的技能。',
+  },
+  cacheTimeSeconds: {
+    kind: 'number',
+    optional: true,
+    description: '换入期间，玩家对该技能槽的预输入可等待的秒数。省略时沿用默认时长。',
   },
   inheritOriginSkillCooldownProgress: {
     kind: 'boolean',
@@ -3097,7 +3102,7 @@ export const definitionSchemas = {
           },
           skillSlotReplacements: {
             kind: 'array',
-            element: { kind: 'object', fields: schema_41975b1e106f },
+            element: { kind: 'object', fields: schema_eaa818819f5e },
             semantics: { arrayElement: {} },
             optional: true,
           },
@@ -3459,7 +3464,7 @@ export const definitionSchemas = {
           },
           skillSlotReplacements: {
             kind: 'array',
-            element: { kind: 'object', fields: schema_41975b1e106f },
+            element: { kind: 'object', fields: schema_eaa818819f5e },
             semantics: { arrayElement: {} },
             optional: true,
             description: '每次启用时换入、停用或结束时还原；生命周期归当前 Buff 实例所有。',

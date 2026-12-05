@@ -3119,6 +3119,7 @@ const mingheBuff6: SkillBuffDefinition = {
       skillSlotKey: 'battleSkill',
       targetSkillKey: 'chr_0037_minghe_normalskill_2',
       revertedSkillKey: 'chr_0037_minghe_normalskill_1',
+      cacheTimeSeconds: 0.5,
       inheritOriginSkillCooldownProgress: false,
     },
   ],
