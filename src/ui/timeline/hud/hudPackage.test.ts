@@ -78,21 +78,7 @@ it('打包已引用的本地图标，重复引用只读取一次，缺图可使�
         icon: 'http://[',
       },
     ],
-    resources: {
-      ultimateEnergy: [],
-      comboWindows: [],
-      enemyBuffs: [
-        {
-          id: 'frozen:1',
-          buffId: 'frozen',
-          name: '冻结',
-          startMs: 0,
-          endMs: 500,
-          layers: 1,
-          icon: '/avatar.webp',
-        },
-      ],
-    },
+    resources: { ultimateEnergy: [], comboWindows: [] },
   };
   const { blob, missingImages } = await createHudPackage(plan, 'https://endaxis.example/');
   const files = unzipSync(new Uint8Array(await blob.arrayBuffer()));
@@ -100,7 +86,7 @@ it('打包已引用的本地图标，重复引用只读取一次，缺图可使�
   expect(Object.keys(files).sort()).toEqual(['assets/1.webp', 'plan.json']);
   expect(files['assets/1.webp']).toEqual(webp);
   expect(manifest.tracks[0].avatar).toBe('assets/1.webp');
-  expect(manifest.resources.enemyBuffs[0].icon).toBe('assets/1.webp');
+  expect(manifest.resources).toEqual(plan.resources);
   expect(manifest.actions.map((action: { icon?: string }) => action.icon)).toEqual([
     'assets/1.webp',
     undefined,

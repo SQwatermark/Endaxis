@@ -50,11 +50,9 @@ export async function createHudPackage(plan: HudPlanDraft, documentUrl: string) 
   const references = new Map<string, string>();
   const base = new URL(documentUrl);
   const sources = new Set(
-    [
-      ...plan.tracks.map(track => track.avatar),
-      ...plan.actions.map(action => action.icon),
-      ...(plan.resources.enemyBuffs ?? []).map(buff => buff.icon),
-    ].filter((source): source is string => Boolean(source)),
+    [...plan.tracks.map(track => track.avatar), ...plan.actions.map(action => action.icon)].filter(
+      (source): source is string => Boolean(source),
+    ),
   );
   const localSources = new Map<string, string[]>();
   for (const source of sources) {
@@ -90,13 +88,6 @@ export async function createHudPackage(plan: HudPlanDraft, documentUrl: string) 
         ...action,
         icon: references.get(action.icon ?? ''),
       })),
-      resources: {
-        ...plan.resources,
-        enemyBuffs: plan.resources.enemyBuffs?.map(buff => ({
-          ...buff,
-          icon: references.get(buff.icon ?? ''),
-        })),
-      },
     }),
   );
   if (manifest.length > MAX_MANIFEST_BYTES || manifest.length + imageBytes > MAX_PACKAGE_BYTES)

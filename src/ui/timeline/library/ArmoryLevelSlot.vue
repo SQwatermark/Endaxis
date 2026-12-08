@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { EaButton } from '../../../design-system/index';
+import { EaButton, EaCloseIcon } from '../../../design-system/index';
 
 const props = defineProps<{
   state: 'base' | 'active' | 'empty' | 'locked';
@@ -30,9 +30,7 @@ const emit = defineEmits<{
     >
       <path d="M4.5 12.5 11.5 3.5" />
     </svg>
-    <span v-else-if="state === 'locked'" class="armory-level-slot__locked" aria-hidden="true"
-      >&times;</span
-    >
+    <EaCloseIcon v-else-if="state === 'locked'" :size="12" />
   </EaButton>
 </template>
 
@@ -80,11 +78,6 @@ const emit = defineEmits<{
 .armory-level-slot--locked.ea-button {
   opacity: 1;
   cursor: default;
-}
-
-.armory-level-slot__locked {
-  font-size: 14px;
-  line-height: 1;
 }
 
 @media (hover: hover) and (pointer: fine) {

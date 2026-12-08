@@ -8,53 +8,6 @@ import type {
 import { buildHudPlan } from './hudPlan';
 
 describe('HUD 计划投影', () => {
-  it('覆盖主目标切换边界，保留同一敌方状态的独立叠层阶段', () => {
-    const scenario = createEmptyScenario('scenario', '双目标');
-    if (scenario.level.kind !== 'singleEnemy') throw new Error('expected a default enemy');
-    const first = scenario.level.enemy;
-    scenario.level = { kind: 'multiEnemies', enemies: [first, { ...first, id: 'other' }] };
-    scenario.markers = [{ id: 'switch', kind: 'enemyTargetSwitch', frame: 18, enemyId: 'other' }];
-    const receipt = (
-      sequence: number,
-      frame: number,
-      event: string,
-      targetId: string,
-      data: CombatReceiptEntry['data'],
-    ): CombatReceiptEntry => ({ sequence, frame, time: frame / 30, event, targetId, data });
-    const visibleBuff = {
-      buffId: 'visible',
-      instanceId: 101,
-      layers: 1,
-      enabled: true,
-      showInHeadBarCommon: true,
-    };
-    const plan = buildHudPlan(
-      scenario,
-      [],
-      {
-        frame: 30,
-        resourceCurves: { sp: { resource: 'sp', maxValue: 300, points: [] }, ultimateEnergy: [] },
-        receiptEntries: [
-          receipt(1, 0, 'EnemyLifecycleChanged', first.id, { current: 'present' }),
-          receipt(2, 0, 'EnemyLifecycleChanged', 'other', { current: 'present' }),
-          receipt(3, 3, 'BuffApplied', first.id, visibleBuff),
-          receipt(4, 6, 'BuffApplied', 'other', { ...visibleBuff, layers: 3 }),
-          receipt(5, 12, 'BuffStackChanged', first.id, { ...visibleBuff, layers: 2 }),
-        ],
-      },
-      {
-        track: () => ({ name: '干员' }),
-        action: () => ({ name: '战技' }),
-        switchName: '切人',
-      },
-    );
-    expect(plan.resources.enemyBuffs).toMatchObject([
-      { buffId: 'visible', layers: 1, startMs: 100, endMs: 400, endReason: 'stackChanged' },
-      { buffId: 'visible', layers: 2, startMs: 400, endMs: 600, endReason: 'targetChanged' },
-      { buffId: 'visible', layers: 3, startMs: 600, endMs: 1000, endReason: 'simulationEnd' },
-    ]);
-  });
-
   it('沿用模拟时间并在终止线截断，保留槽位、同帧顺序和资源回执', () => {
     const expectedName = '轴'.repeat(511);
     const scenario = createEmptyScenario('scenario', `${expectedName}😀`);
@@ -239,21 +192,6 @@ describe('HUD 计划投影', () => {
           enabled: true,
         },
       },
-      {
-        sequence: 15,
-        frame: 27,
-        time: 0.9,
-        event: 'BuffApplied',
-        targetId: 'enemy',
-        data: {
-          buffId: 'hidden',
-          instanceId: 100,
-          icon: 'endaxis:icons/icon_battle_frozen',
-          layers: 1,
-          showInHeadBarCommon: false,
-          showInHeadBarAttached: false,
-        },
-      },
     ];
     const point = (frame: number, value: number) => ({
       frame,
@@ -292,7 +230,6 @@ describe('HUD 计划投影', () => {
       {
         track: () => ({ name: ' 佩丽卡 ', avatar: '/operators/perlica/avatar.webp' }),
         action: item => ({ name: item.id, actionLabel: ' 战技 ', element: 'electric' }),
-        buffName: buff => (buff.buffId === 'frozen-status' ? '冻结' : buff.buffId),
         switchName: '切人',
       },
     );
@@ -300,6 +237,7 @@ describe('HUD 计划投影', () => {
     expect(plan.actions.find(action => action.id === 'cast:actual')).not.toHaveProperty(
       'statusEffects',
     );
+    expect(plan.resources).not.toHaveProperty('enemyBuffs');
     expect(plan).toMatchObject({
       kind: 'EndaxisHudPlan',
       schemaVersion: 1,
@@ -333,20 +271,6 @@ describe('HUD 计划投影', () => {
         },
         ultimateEnergy: [{ trackId: 'op-3', max: 100, points: [{ timeMs: -500, value: 3 }] }],
         comboWindows: [{ trackId: 'op-3', startMs: 667, endMs: 1000 }],
-        enemyBuffs: [
-          {
-            buffId: 'frozen-status',
-            name: '冻结',
-            startMs: 833,
-            endMs: 1000,
-            endReason: 'simulationEnd',
-            startSequence: 13,
-            layers: 2,
-            displayCount: 2,
-            maxStackCount: 1,
-            icon: '/icons/icon_battle_frozen.webp',
-          },
-        ],
       },
     });
   });

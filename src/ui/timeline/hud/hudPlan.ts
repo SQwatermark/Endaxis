@@ -3,21 +3,18 @@ import { PROJECT_FPS, type ScenarioDocument } from '@/core/project/schema';
 import { markersOfKind } from '@/core/project/scenarioMarkers';
 import { resolveSkillCastStartFrames } from '@/core/project/skillCastPlacement';
 import { projectComboWindowTimelineViz } from '@/core/projection/comboWindowTimelineViz';
-import type { DisplayBuffTimelineSegment } from '@/core/projection/buffTimelineViz';
 import type { ResourceCurvePoint } from '@/core/projection/resourceCurves';
 import {
   projectSkillCastActualDurationFrames,
   projectSkillCastActualStartFrames,
   projectSkillCastInterruptionFrames,
 } from '@/core/projection/timelineDisplayTime';
-import { resolveImage } from '@/ui/imageResources';
 import type {
   TimelineSkillCastViewModel,
   TimelineTrackViewModel,
 } from '../timelineEditorViewModel';
 import { projectSkillCastInputFacts } from '../interaction/skillCastGroupInteraction';
-import { physicalStatusIconPath } from '../results/physicalStatusDisplay';
-import { projectHudEnemyBuffPhases, projectHudSpCosts } from './hudCueProjection';
+import { projectHudSpCosts } from './hudCueProjection';
 
 type HudTrack = { id: string; slot: number; name: string; avatar?: string };
 type HudAction = {
@@ -32,19 +29,6 @@ type HudAction = {
   spCost?: number;
   actionLabel?: string;
   element?: string;
-};
-type HudEnemyBuff = {
-  id: string;
-  buffId: string;
-  name: string;
-  startMs: number;
-  endMs: number;
-  layers: number;
-  displayCount?: number;
-  icon?: string;
-  maxStackCount?: number;
-  startSequence?: number;
-  endReason?: string;
 };
 type HudResourceCurve = { max: number; points: { timeMs: number; value: number }[] };
 type HudComboWindow = { trackId: string; startMs: number; endMs: number };
@@ -62,7 +46,6 @@ export interface HudPlanDraft {
     skillPoints?: HudResourceCurve;
     ultimateEnergy: (HudResourceCurve & { trackId: string })[];
     comboWindows: HudComboWindow[];
-    enemyBuffs?: HudEnemyBuff[];
   };
 }
 
@@ -72,7 +55,6 @@ interface HudPresentation {
     cast: TimelineSkillCastViewModel,
     track: TimelineTrackViewModel,
   ) => Pick<HudAction, 'name' | 'icon' | 'actionLabel' | 'element'>;
-  buffName?: (buff: DisplayBuffTimelineSegment) => string;
   switchName: string;
 }
 
@@ -188,25 +170,6 @@ export function buildHudPlan(
 
   const { sp, ultimateEnergy } = run.resourceCurves;
   const startMs = Math.min(0, actions[0]?.startMs ?? 0, toMs(sp.points[0]?.frame ?? 0));
-  const startFrame = Math.round((startMs * PROJECT_FPS) / 1000);
-  const enemyBuffs = projectHudEnemyBuffPhases(
-    scenario,
-    run.receiptEntries,
-    startFrame,
-    endFrame,
-  ).map(({ buff, start, end, endReason }, index) => ({
-    id: `buff:${index + 1}`,
-    buffId: hudText(buff.buffId, `buff:${index + 1}`),
-    name: hudText(presentation.buffName?.(buff) ?? buff.buffId, 'Buff'),
-    icon: physicalStatusIconPath(buff.buffId) ?? resolveImage(buff.icon),
-    startMs: toMs(start),
-    endMs: toMs(end),
-    layers: buff.layers,
-    displayCount: buff.displayCount,
-    maxStackCount: buff.maxStackCount,
-    startSequence: buff.startSequence,
-    endReason,
-  }));
   const points = (items: readonly ResourceCurvePoint[]) =>
     items
       .filter(item => item.frame <= endFrame && toMs(item.frame) >= startMs)
@@ -241,7 +204,6 @@ export function buildHudPlan(
           : [],
       ),
       comboWindows: [...windows.values()],
-      ...(enemyBuffs.length > 0 ? { enemyBuffs } : {}),
     },
   };
 }
