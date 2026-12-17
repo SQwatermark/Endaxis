@@ -635,7 +635,7 @@ describe('layoutTimelineHits.forCast', () => {
   const cast = { id: 'cast:1', hitMarkers: [directMarker, conditionalMarker] };
 
   it('模拟前只展示无条件的命中预览', () => {
-    const layout = layoutTimelineHits(new Map(), null, new Map(), new Map(), {}, () => '');
+    const layout = layoutTimelineHits(new Map(), null, new Map(), new Map(), () => '');
     expect(layout.forCast(cast)).toEqual({ kind: 'preview', hits: [directMarker] });
   });
 
@@ -655,7 +655,6 @@ describe('layoutTimelineHits.forCast', () => {
       new Set([cast.id, 'empty']),
       new Map(),
       new Map(),
-      {},
       () => '',
     );
     expect(layout.forCast(cast)).toEqual({ kind: 'published', hits });

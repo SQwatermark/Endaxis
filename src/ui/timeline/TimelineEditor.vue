@@ -2825,7 +2825,6 @@ const hitLayout = computed(() =>
     simulationRun.value === null ? null : compatibleSkillCastReceiptIds.value,
     timelineStatuses.value.operatorPassives,
     enemyEffectRows.value.entityLanes,
-    enemyEffectViz.value,
     hitMarkerTitle,
   ),
 );

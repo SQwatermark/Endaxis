@@ -200,10 +200,27 @@ describe('米米诺与明日之星', () => {
     });
     const explosion = detach + 30;
     const delayedHit = hits.find(x => x.frame === explosion && x.targetId === 'enemy')!;
-    const effects = projectTimelineEffects(entries, 650, { targetIds: ['enemy'] });
+    const effects = projectTimelineEffects(entries, 650, {
+      targetIds: switchTarget ? ['enemy', 'enemy:second'] : ['enemy'],
+    });
     expect(effects.enemies.get('enemy')?.damageDisplayOwners?.[delayedHit.sequence]?.buffId).toBe(
       mark,
     );
+    // 同一次爆炸对标记目标挂在状态上，其余目标仍能从技能块查看。
+    expect(effects.enemies.get('enemy')?.damageHits).toContain(delayedHit);
+    const receipts = projectTimelineHitReceipts(entries, undefined, effects.skillDamages);
+    const castId = track.skillCasts[0]!.id;
+    const markers = projectTimelineHitOccurrences(receipts).get(castId) ?? [];
+    const blast = markers.filter(hit => hit.frame === explosion);
+    expect(blast.flatMap(hit => hit.label.damage.map(d => d.targetId))).toEqual(
+      switchTarget ? ['enemy:second'] : [],
+    );
+    if (switchTarget) {
+      const detail = projectTimelineHitDetailEntries(receipts, castId, blast[0]!.hitId, explosion);
+      expect(detail.filter(e => e.event === 'DamageApplied').map(e => e.targetId)).toEqual([
+        'enemy:second',
+      ]);
+    }
     expect(
       entries
         .filter(
