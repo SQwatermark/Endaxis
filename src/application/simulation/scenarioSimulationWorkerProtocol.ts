@@ -10,6 +10,7 @@ import type { RecordedPlayerActions } from './recordedPlayerActions';
 import type { BattleInputReplayOptions } from './replayBattleInputRecording';
 
 import type { RecursiveSkillChain } from './recursiveSkillChain';
+import type { CombatReceiptEntry } from '../../core/combat/receipt/combatReceipt';
 import {
   type CombatReceiptPrefix,
   restoreCombatReceiptView,
@@ -49,6 +50,11 @@ export interface SimulationWorkerRequest {
 }
 export type SimulationWorkerMessage =
   | { readonly id: number; readonly buildAttributes: ScenarioBuildAttributes }
+  | {
+      readonly id: number;
+      readonly receiptPrefix: number;
+      readonly receiptChunk: readonly CombatReceiptEntry[];
+    }
   | SimulationWorkerResponse;
 
 export type SimulationWorkerResponse = {
@@ -60,20 +66,34 @@ export type SimulationWorkerResponse = {
   | { readonly ok: false; readonly message: string }
 );
 
-function removeHistory(run: ScenarioSimulationRun, start = 0): TransferableScenarioSimulationRun {
-  const { receiptHistory: _receiptHistory, ...transferable } = run;
-  if (start > 0) return { ...transferable, receiptEntries: run.receiptEntries.slice(start) };
-  return transferable;
-}
+// 限制单次消息中需要主线程反序列化的回执数。短结果仍只发一次消息。
+const RECEIPT_BATCH_SIZE = 1024;
 
-/** Worker 只发送结构化克隆可表达的纯数据，不发送带进程内身份的历史视图。 */
-export function toSimulationWorkerResult(
+/** 每批声明相同的共享前缀长度。最后一批与结果同行，接收方据此校验序号并一次发布。 */
+export function postSimulationResult(
+  id: number,
   result: ScenarioSimulationRun | SimulationPlan,
-  receiptPrefix = 0,
-): SimulationWorkerResult {
-  if ('receiptHistory' in result) return removeHistory(result, receiptPrefix);
-  if (result.status === 'planned') return { ...result, run: removeHistory(result.run) };
-  return result;
+  samples: readonly ScenarioSimulationPerformanceSample[],
+  receiptPrefix: number,
+  post: (message: SimulationWorkerMessage) => void,
+) {
+  function transfer(run: ScenarioSimulationRun): TransferableScenarioSimulationRun {
+    const { receiptHistory: _history, receiptEntries, ...rest } = run;
+    let start = receiptPrefix;
+    while (receiptEntries.length - start > RECEIPT_BATCH_SIZE) {
+      const end = start + RECEIPT_BATCH_SIZE;
+      post({ id, receiptPrefix, receiptChunk: receiptEntries.slice(start, end) });
+      start = end;
+    }
+    return { ...rest, receiptEntries: start ? receiptEntries.slice(start) : receiptEntries };
+  }
+  const payload =
+    'receiptHistory' in result
+      ? transfer(result)
+      : result.status === 'planned'
+        ? { ...result, run: transfer(result.run) }
+        : result;
+  post({ id, ok: true, result: payload, receiptPrefix, samples });
 }
 
 function restoreRun(
@@ -94,6 +114,6 @@ export function fromSimulationWorkerResult(
   prefix?: CombatReceiptPrefix,
 ): ScenarioSimulationRun | SimulationPlan {
   if ('receiptEntries' in result) return restoreRun(result, prefix);
-  if (result.status === 'planned') return { ...result, run: restoreRun(result.run) };
+  if (result.status === 'planned') return { ...result, run: restoreRun(result.run, prefix) };
   return result;
 }

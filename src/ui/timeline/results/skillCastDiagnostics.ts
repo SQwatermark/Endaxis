@@ -1,4 +1,5 @@
 import type { CombatReceiptEntry } from '../../../core/combat/receipt/combatReceipt';
+import { timelineReceiptGroups } from './timelineReceiptGroups';
 import type { ScenarioDocument } from '../../../core/project/schema';
 import type { ScenarioSimulationRun } from '../../../application/simulation/scenarioSimulationService';
 import type {
@@ -57,7 +58,7 @@ export function projectSkillCastDiagnostics(
   }
   const inputFrames = new Map<string, number>();
   const blocked: CombatReceiptEntry[] = [];
-  for (const entry of run.receiptHistory.entries()) {
+  for (const entry of timelineReceiptGroups(run.receiptHistory).actions) {
     if (entry.event === 'SkillInputProcessed' && typeof entry.data?.castId === 'string')
       inputFrames.set(entry.data.castId, entry.frame);
     else if (entry.event === 'SkillInputGroupBlocked') blocked.push(entry);

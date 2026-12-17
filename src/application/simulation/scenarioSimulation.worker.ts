@@ -6,7 +6,7 @@ import type {
   SimulationWorkerRequest,
   SimulationWorkerResponse,
 } from './scenarioSimulationWorkerProtocol';
-import { toSimulationWorkerResult } from './scenarioSimulationWorkerProtocol';
+import { postSimulationResult } from './scenarioSimulationWorkerProtocol';
 import type {
   ScenarioSimulationPerformanceSample,
   ScenarioSimulationService,
@@ -24,7 +24,6 @@ let session:
 self.onmessage = async (event: MessageEvent<SimulationWorkerRequest>) => {
   const request = event.data;
   const samples: ScenarioSimulationPerformanceSample[] = [];
-  let response: SimulationWorkerResponse;
   let unsubscribe: (() => void) | undefined;
   try {
     if (request.gameData !== undefined) {
@@ -51,12 +50,12 @@ self.onmessage = async (event: MessageEvent<SimulationWorkerRequest>) => {
         offsetFrames,
         options,
       );
-      response = {
+      self.postMessage({
         id: request.id,
         ok: true,
         recordedActions: { skills, controlSwitches, dodges, jumps },
         samples,
-      };
+      } satisfies SimulationWorkerResponse);
     } else {
       const result = request.plan
         ? await currentService.planSkillChain(
@@ -75,15 +74,10 @@ self.onmessage = async (event: MessageEvent<SimulationWorkerRequest>) => {
         }
         session.sent = { id: request.id, prefix: createReceiptPrefixLookup(result.receiptHistory) };
       }
-      response = {
-        id: request.id,
-        ok: true,
-        result: toSimulationWorkerResult(result, receiptPrefix),
-        receiptPrefix,
-        samples,
-      };
+      postSimulationResult(request.id, result, samples, receiptPrefix, message =>
+        self.postMessage(message),
+      );
     }
-    self.postMessage(response);
   } catch (error) {
     // 结果无法结构化克隆时，也要结束主线程的在途请求。
     self.postMessage({

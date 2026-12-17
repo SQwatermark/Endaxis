@@ -285,7 +285,7 @@ describe('ScenarioSimulationService', () => {
     }
   });
 
-  it.each(['expected', 'sampled'] as const)('单切面续算与完整重算一致：%s', async mode => {
+  it.each(['expected', 'sampled'] as const)('切面续算与完整重算一致：%s', async mode => {
     let now = 0;
     const incremental = createService(() => (now += 30), true);
     const full = createService();
@@ -413,7 +413,7 @@ describe('ScenarioSimulationService', () => {
     }
   });
 
-  it('切面移到最近拖动位置之前，小幅拖动复用，越过切面重新建立', async () => {
+  it('小幅拖动复用最近的切面，越过切面时回退到较早的保存点', async () => {
     let now = 0;
     const service = createService(() => (now += 30), true);
     const samples: ScenarioSimulationPerformanceSample[] = [];
@@ -440,10 +440,54 @@ describe('ScenarioSimulationService', () => {
       await check(801, 500); // 本次从旧中点恢复，并在 769 帧留下新切面。
       await check(802, 769);
       await check(790, 769); // 一秒余量内向左拖动，不重新保存。
-      await check(740, null); // 越过 769，须重算并在 709 帧保存。
+      await check(740, 500); // 越过 769，仍可从 500 帧续算，在 709 帧保存。
       await check(739, 709);
     } finally {
       service.clearCache();
+    }
+  });
+
+  it('终止线可以来回移动，但落在切面当帧或更早的编辑会使后续保存点失效', async () => {
+    let now = 0;
+    const service = createService(() => (now += 30), true);
+    const full = createService();
+    const samples: ScenarioSimulationPerformanceSample[] = [];
+    service.subscribePerformance(sample => samples.push(sample));
+    let scenario = createPerlicaScenario();
+    for (const frame of [40, 210, 460, 690]) {
+      scenario = placeSkillGroup({
+        scenario,
+        trackIndex: 0,
+        operator: perlica,
+        skillGroupKey: 'plungingAttack',
+        startFrame: frame,
+        ids: { allocate: kind => `${kind}:${frame}` },
+      }).scenario;
+    }
+    const check = async (end: number, resumed: number | null, lastFrame?: number) => {
+      if (lastFrame !== undefined) {
+        scenario = structuredClone(scenario);
+        scenario.tracks[0]!.skillCasts.at(-1)!.placement = { startFrame: lastFrame };
+      }
+      const actual = await service.simulate(scenario, end);
+      expect(samples.at(-1)?.resumedFromFrame).toBe(resumed);
+      expect(actual).toEqual(await full.simulate(scenario, end));
+    };
+    try {
+      await check(900, null); // 前段和中段分别在 179、429 帧保存。
+      await check(900, 429, 830); // 追加 659。
+      await check(900, 659, 835); // 799 替换 659。
+      await check(740, 429);
+      await check(179, 179);
+      await check(100, null);
+      await check(900, 799);
+      await check(900, 429, 799);
+      await check(200, 179, 429); // 即使改在当前终止线之后，也不能保留 429 及以后的点。
+      await check(900, 179);
+      await check(900, null, 179);
+    } finally {
+      service.clearCache();
+      full.clearCache();
     }
   });
 
