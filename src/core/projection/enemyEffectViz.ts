@@ -32,11 +32,9 @@ export function isBuffDamageReceipt(entry: CombatReceiptEntry): boolean {
 function isSkillFollowupBuffDamageReceipt(
   entry: CombatReceiptEntry,
   visibleBuffSegments: readonly BuffTimelineSegment[],
-  owner: BuffTimelineSegment | undefined,
 ): boolean {
   if (
     !isBuffDamageReceipt(entry) ||
-    owner !== undefined ||
     entry.targetId !== entry.data?.buffOwnerId ||
     (entry.producedBy?.kind !== 'buff' && entry.producedBy?.kind !== 'globalBuff')
   ) {
@@ -276,20 +274,20 @@ export function projectTimelineEffects(
       continue;
     const owner = entry.event === 'DamageApplied' ? lookup(entry) : undefined;
     if (owner) damageDisplayOwners[entry.sequence] = owner;
-    const enemyBuffDamage =
-      isBuffDamageReceipt(entry) &&
-      entry.targetId === entry.data?.buffOwnerId &&
-      !isSkillFollowupBuffDamageReceipt(entry, byInstance.forDamage(entry), owner);
+    // 同一命中点可能只有部分目标带状态。先逐次决定归属，避免合并技能命中后隐藏其他目标。
     const standalone =
       entry.event === 'DamageApplied' &&
-      (enemyBuffDamage ||
+      (owner !== undefined ||
+        (isBuffDamageReceipt(entry) &&
+          entry.targetId === entry.data?.buffOwnerId &&
+          !isSkillFollowupBuffDamageReceipt(entry, byInstance.forDamage(entry))) ||
         typeof entry.data?.spellBurstType === 'string' ||
         (typeof entry.data?.castId === 'string' && hasSkillCast?.(entry.data.castId) === false));
     if (entry.event === 'DamageApplied')
       (standalone ? standaloneDamages : skillDamages).push(entry);
     const result = targets.get(targetIds === undefined ? undefined : entry.targetId);
     if (result === undefined) continue;
-    if (standalone || owner !== undefined || isUnattributedDamageReceipt(entry, origins)) {
+    if (standalone || isUnattributedDamageReceipt(entry, origins)) {
       result.damageHits.push(entry);
       if (typeof entry.data?.spellBurstType === 'string') {
         result.markers.push({

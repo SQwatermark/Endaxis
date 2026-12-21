@@ -44,6 +44,19 @@ function snapshotReceipt(
   return Object.freeze(record);
 }
 
+/** 接管结构化克隆得到的回执。引用和 data 只含标量，仅计算明细需要递归冻结。 */
+function freezeReceivedReceipt(entry: CombatReceiptEntry) {
+  if (entry.subject) Object.freeze(entry.subject);
+  if (entry.producedBy) Object.freeze(entry.producedBy);
+  if (entry.runtimeSource) Object.freeze(entry.runtimeSource);
+  if (entry.data) Object.freeze(entry.data);
+  if (entry.buffDamageEffects) freezeDetail(entry.buffDamageEffects, false);
+  if (entry.buffAttributeEffects) freezeDetail(entry.buffAttributeEffects, false);
+  if (entry.skillMultiplierCalculation) freezeDetail(entry.skillMultiplierCalculation, false);
+  if (entry.appliedDamageModifiers) freezeDetail(entry.appliedDamageModifiers, false);
+  return Object.freeze(entry);
+}
+
 interface Segment {
   readonly previous: Segment | null;
   readonly start: number;
@@ -244,9 +257,22 @@ export interface CombatReceiptPrefix {
   readonly length: number;
 }
 
+/** 只截断横跨分界的那一段。完整段直接共享，旧分支的尾部不进入新历史。 */
+function prefixHead({ source, length }: CombatReceiptPrefix): Segment | null {
+  validateRange(0, length, source.length);
+  let head = roots.get(source)!.head;
+  while (head && head.start >= length) head = head.previous;
+  if (!head || head.start + head.entries.length === length) return head;
+  return Object.freeze({
+    previous: head.previous,
+    start: head.start,
+    entries: Object.freeze(head.entries.slice(0, length - head.start)),
+  });
+}
+
 /**
- * 从纯数据重建单段历史。Worker 收到的独占副本可直接接管，其他调用方保留原数据。
- * 增量消息从已经验证过的前缀接续，新的历史不保留上一分支的尾部。
+ * 从纯数据接续固定历史。每批独立校验和封存，直到读取数组时才合并各段。
+ * Worker 收到的独占副本可直接接管，其他调用方保留原数据。
  */
 export function restoreCombatReceiptView(
   entries: readonly CombatReceiptEntry[],
@@ -254,7 +280,8 @@ export function restoreCombatReceiptView(
   prefix?: CombatReceiptPrefix,
 ): CombatReceiptView {
   const start = prefix?.length ?? 0;
-  if (prefix) validateRange(0, start, prefix.source.length);
+  const previous = prefix ? prefixHead(prefix) : null;
+  if (!entries.length) return viewOf(previous, start);
   for (let index = 0; index < entries.length; index++) {
     const entry = entries[index]!;
     const sequence = start + index;
@@ -262,8 +289,10 @@ export function restoreCombatReceiptView(
       throw new Error(`receipt history expected sequence ${sequence}, received ${entry.sequence}`);
     }
   }
-  const tail = freezeDetail(entries, ownership === 'copy');
-  const batch = prefix ? Object.freeze(prefix.source.toArray().slice(0, start).concat(tail)) : tail;
-  const head = Object.freeze({ previous: null, start: 0, entries: batch });
-  return viewOf(head, batch.length);
+  if (ownership === 'take') {
+    for (const entry of entries) freezeReceivedReceipt(entry);
+  }
+  const tail = ownership === 'copy' ? freezeDetail(entries, true) : Object.freeze(entries);
+  const head = Object.freeze({ previous, start, entries: tail });
+  return viewOf(head, start + tail.length);
 }

@@ -223,6 +223,7 @@ import {
 import { runtimeTargetFromEntityId } from '../../core/game-data/logicalAbilityEntity';
 import type { OperationType, SkillDefinition } from '../../core/game-data/operatorDefinition';
 import { skillTypeLabelKey } from '../skillTypeLabelKey';
+import { createTimelineLabelLookup } from './results/timelineLabelLookup';
 import { createEmptyProject } from '../../core/project/createProject';
 import {
   getProjectDefinitionLibrary,
@@ -573,6 +574,13 @@ const MobileTimelineWorkbench = defineAsyncComponent(
 );
 
 const { t, te, locale } = useI18n({ useScope: 'global' });
+const skillTypeLabel = createTimelineLabelLookup(type => t(skillTypeLabelKey(type)));
+const damageElementLabel = createTimelineLabelLookup(element => {
+  const key = `hitEditor.elements.${element}`;
+  const translated = t(key);
+  return translated === key ? element : translated;
+});
+const hitInflictionSuffix = computed(() => t('timeline.hitInflictionSuffix'));
 const { appearance, setAppearance } = useAppearance();
 const environment = useRuntimeEnvironment();
 const mobileLayout = computed(() => resolveTimelineLayout(environment.value) === 'mobile');
@@ -1337,7 +1345,7 @@ const trackModels = useTrackProjections(committedScenario, (track, index) => {
 });
 const operatorMarkers = computed(() =>
   projectOperatorMarkers(
-    publishedReceiptEntries.value,
+    receiptGroups.value.actions,
     committedTracks.value,
     settings.value.automaticControlSwitches,
   ),
@@ -1684,6 +1692,7 @@ const {
   battleLogSnapshot,
   publishedSources,
   publishedReceiptEntries,
+  receiptGroups,
   operatorStatuses,
   publishedOrigins,
   publishedEnemies,
@@ -1716,7 +1725,7 @@ const {
 );
 const operatorBuffDisplayNameKeys = computed(() => battleLogSnapshot.value?.buffDisplayNameKeys);
 const dodgeMarkerResults = computed(() =>
-  projectDodgeMarkerDiagnostics(publishedReceiptEntries.value),
+  projectDodgeMarkerDiagnostics(receiptGroups.value.actions),
 );
 const dodgeMarkerDiagnosticsById = computed(
   () =>
@@ -2116,7 +2125,7 @@ const publishedCastMatch = computed(() =>
   matchPublishedSkillCasts(placementChains.value, publishedSimulation.value?.scenario.tracks),
 );
 const compatibleSkillCastReceiptIds = computed(() => publishedCastMatch.value.ids);
-const publishedCastTiming = computed(() => projectSkillCastTiming(publishedReceiptEntries.value));
+const publishedCastTiming = computed(() => projectSkillCastTiming(receiptGroups.value.actions));
 function compatibleFrames(field: keyof TimelineCastTiming) {
   return computed(() => {
     const compatible = compatibleSkillCastReceiptIds.value;
@@ -2192,7 +2201,7 @@ const castSpans = computed(() =>
 const publishedPerfectComboCastIds = computed(() =>
   simulationRun.value === null
     ? new Set<string>()
-    : projectRossiComboSuccessCastIds(publishedReceiptEntries.value),
+    : projectRossiComboSuccessCastIds(receiptGroups.value.actions),
 );
 const perfectComboCastIds = computed(
   () =>
@@ -2229,7 +2238,7 @@ const rulerOperations = computed<TimelineOperationMarkerInput[]>(() => {
   return operations;
 });
 const hideUiPlacementReceipts = computed(() =>
-  filterHideUiPlacementReceipts(publishedReceiptEntries.value, compatibleSkillCastReceiptIds.value),
+  filterHideUiPlacementReceipts(receiptGroups.value.actions, compatibleSkillCastReceiptIds.value),
 );
 function hideUiPlacementIntervals(excluded: ReadonlySet<string> = new Set()) {
   return projectHideUiPlacementIntervals(hideUiPlacementReceipts.value, excluded);
@@ -2253,7 +2262,7 @@ function moveEditableTimelineItems(
 }
 const publishedTimeDilationPreviewFacts = computed(() =>
   prepareTimeDilationDragPreview(
-    publishedReceiptEntries.value,
+    receiptGroups.value.timeDilation,
     publishedTimeDilationBands.value,
     simulationRun.value?.frame ?? 0,
     ultimateTimeDilationCastIds.value,
@@ -2573,7 +2582,7 @@ const skillLibraryReverseIndices = computed(() =>
 );
 
 const skillResourceWarnings = computed(() =>
-  indexSkillResourceWarnings(publishedReceiptEntries.value),
+  indexSkillResourceWarnings(receiptGroups.value.actions),
 );
 
 function castWarningTitle(
@@ -2675,7 +2684,7 @@ const enemyOverviewStatuses = computed(() =>
 );
 
 const operatorSkillOutcomes = computed(() =>
-  projectOperatorSkillOutcomes(publishedReceiptEntries.value),
+  projectOperatorSkillOutcomes(receiptGroups.value.actions),
 );
 
 // 同一条轨道的技能、状态和连线共用一份布局。
@@ -2748,12 +2757,6 @@ function resetCompactTrackLayout(): void {
   compactTrackHeights.value = compactTrackHeights.value.map(() => TIMELINE_TRACK_BASE_HEIGHT);
 }
 
-function damageElementLabel(element: string): string {
-  const key = `hitEditor.elements.${element}`;
-  const translated = t(key);
-  return translated === key ? element : translated;
-}
-
 /** 各干员元素的轨道充能曲线颜色（与旧版 gauge 的干员元素色一致）。 */
 const GAUGE_ELEMENT_COLORS: Readonly<Record<string, string>> = {
   electric: '#ffec3d',
@@ -2808,7 +2811,7 @@ function hitMarkerTitle(label: TimelineHitEffectLabel | undefined): string {
   }
   for (const infliction of label.infliction) {
     parts.push(
-      `${publishedEntityDisplayName(infliction.targetId)}: ${damageElementLabel(infliction.element)}${t('timeline.hitInflictionSuffix')}`,
+      `${publishedEntityDisplayName(infliction.targetId)}: ${damageElementLabel(infliction.element)}${hitInflictionSuffix.value}`,
     );
   }
   return parts.join('\n');
@@ -2826,7 +2829,6 @@ const hitLayout = computed(() =>
     simulationRun.value === null ? null : compatibleSkillCastReceiptIds.value,
     timelineStatuses.value.operatorPassives,
     enemyEffectRows.value.entityLanes,
-    enemyEffectViz.value,
     hitMarkerTitle,
   ),
 );
@@ -2952,7 +2954,7 @@ function hitBuffStackLabel(kind: 'id' | 'tag', key: string) {
       : elementalAttachments.buffs.find(
           buff => buff.role?.kind === 'elementalAttachment' && buff.applyTags?.includes(key),
         )?.id;
-  return id === undefined ? undefined : explicitBuffName(id);
+  return id === undefined ? undefined : buffNames.value(id);
 }
 function damageSourceDescription(entry: CombatReceiptEntry) {
   const name = publishedObjectNames.value.sourceName({ kind: 'receipt', sequence: entry.sequence });
@@ -3153,16 +3155,13 @@ function contingencyContractBuffName(segment: BuffPresentationSource): string | 
     : localizedContingencyContractTagName(presentation.tag, locale.value);
 }
 
-function explicitBuffName(id: string): string | undefined {
-  const name = resolveBuffDisplayName(
-    id,
-    { t, te },
-    undefined,
-    undefined,
-    operatorBuffDisplayNameKeys.value,
-  );
-  return name === id ? undefined : name;
-}
+const buffNames = computed(() => {
+  const keys = operatorBuffDisplayNameKeys.value;
+  return createTimelineLabelLookup(id => {
+    const name = resolveBuffDisplayName(id, { t, te }, undefined, undefined, keys);
+    return name === id ? undefined : name;
+  });
+});
 
 const objectOwnName: CombatObjectOwnName = node => {
   if (node.ref.kind === 'enemy') {
@@ -3170,7 +3169,7 @@ const objectOwnName: CombatObjectOwnName = node => {
     return instance && enemyDisplayName(instance);
   }
   if (node.ref.kind === 'buff' && typeof node.fact?.data?.buffId === 'string')
-    return explicitBuffName(node.fact.data.buffId);
+    return buffNames.value(node.fact.data.buffId);
   if (node.ref.kind === 'abilityEntity' && typeof node.fact?.data?.abilityEntityId === 'string') {
     const key = operatorStatuses.value.entityNames.get(node.fact.data.abilityEntityId);
     return key === undefined ? undefined : t(key);
@@ -3194,8 +3193,12 @@ const publishedObjectNames = computed(() =>
   createCombatObjectNameResolver(publishedOrigins.value, objectOwnName),
 );
 
+const publishedEntityNames = computed(() => {
+  const names = publishedObjectNames.value;
+  return createTimelineLabelLookup(id => names.display(runtimeTargetFromEntityId(id)) ?? id);
+});
 function publishedEntityDisplayName(id: string): string {
-  return publishedObjectNames.value.display(runtimeTargetFromEntityId(id)) ?? id;
+  return publishedEntityNames.value(id);
 }
 
 const buffLabels = { displayName: buffDisplayName, icon: buffIcon, sourceName: buffSourceName };
@@ -3203,7 +3206,7 @@ const trackBuffs = useBuffPresentation(buffLabels, { t, te }, 'track');
 const enemyBuffs = useBuffPresentation(buffLabels, { t, te }, 'enemy');
 
 function buffDisplayName(segment: BuffPresentationSource): string | undefined {
-  const own = segment.buffId === undefined ? undefined : explicitBuffName(segment.buffId);
+  const own = segment.buffId === undefined ? undefined : buffNames.value(segment.buffId);
   if (own !== undefined) return own;
   if (segment.targetId !== undefined && segment.instanceId !== undefined) {
     const name = publishedObjectNames.value.display({
@@ -3341,10 +3344,6 @@ function skillLibraryEntryName(entry: TimelineSkillLibraryEntryViewModel): strin
     undefined,
     nameEntry.variantKey,
   );
-}
-
-function skillTypeLabel(type: string): string {
-  return t(skillTypeLabelKey(type));
 }
 
 const skillSegmentLabels = computed<TimelineSkillSegmentLabels>(() => ({

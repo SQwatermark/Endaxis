@@ -45,6 +45,7 @@
     "test:browser:fields": "playwright test --config tests/browser/fields.playwright.config.ts",
     "audit:size": "node tools/audit/code-size.mjs",
     "audit:game-data:candidate-operator-skills": "node --experimental-strip-types tools/game-data-compiler/scripts/auditCandidateOperatorSkills.ts",
+    "audit:game-data:update": "node --experimental-strip-types tools/game-data-compiler/scripts/auditGameDataUpdate.ts",
     "audit:game-data:candidate-equipment": "node --experimental-strip-types tools/game-data-compiler/scripts/auditCandidateEquipment.ts",
     "audit:game-data:enemies": "node --experimental-strip-types tools/game-data-compiler/scripts/auditCandidateEnemyDefinitions.ts",
     "verify:real-timeline-checkpoints": "node --experimental-strip-types tools/performance/verify-real-timeline-checkpoints.ts",

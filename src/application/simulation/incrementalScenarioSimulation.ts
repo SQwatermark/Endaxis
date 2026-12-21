@@ -1,8 +1,8 @@
 /**
- * 当前方案的单切面续算：优先保留最近编辑位置之前的运行状态，不保留完整结果或分支历史。
+ * 当前方案只保留同一条排程上的少量切面。按最早变化帧截去无效后缀，优先从最近的有效切面续算。
  * 战斗执行、保存和恢复仍由正式会话完成；这里仅决定什么时候复用。
  */
-import type { ScenarioDocument } from '../../core/project/schema';
+import { PROJECT_FPS, type ScenarioDocument } from '../../core/project/schema';
 import { encodeProjectNumber } from '../../core/project/serialization';
 import { resolveScenarioInitialFrame } from '../../core/project/skillCastPlacement';
 import type { CombatInputSchedule, CombatInputScheduleCheckpoint } from './combatInputSchedule';
@@ -20,6 +20,10 @@ interface SavedPrefix {
   frame: number;
   checkpoint: CombatInputScheduleCheckpoint;
 }
+
+const MIN_PREFIX_MS = 25;
+const MIN_GAP = 3 * PROJECT_FPS;
+const MAX_CHECKPOINTS = 3;
 
 /** 同一接续组全部在锚点帧登记，尚未出手的成员也属于该帧的输入。 */
 function describeInputs(scenario: ScenarioDocument, plan: InputPlan, initialFrame: number) {
@@ -65,11 +69,36 @@ function firstChangedFrame(
   return Math.min(a[i]?.frame ?? Infinity, b[i]?.frame ?? Infinity);
 }
 
+/** 首次计算按输入分布取点，避开末尾空白。拖动时在变化帧之前留一秒供左右微调。 */
+function checkpointTargets(
+  { frames }: InputDescription,
+  start: number,
+  end: number,
+  changed: number,
+  latest: SavedPrefix | undefined,
+) {
+  const targets: number[] = [];
+  if (!latest) {
+    const count = frames.findLastIndex(input => input.frame <= end) + 1;
+    if (count >= 4) {
+      const early = frames[Math.floor(count / 4)]!.frame - PROJECT_FPS - 1;
+      const middle = frames[Math.floor(count / 2)]!.frame - PROJECT_FPS - 1;
+      if (early > start && middle - early > MIN_GAP) targets.push(early, middle);
+    }
+    if (!targets.length) targets.push(Math.floor((start + end) / 2));
+  }
+  if (Number.isFinite(changed) && changed <= end) {
+    const local = changed - PROJECT_FPS - 1;
+    while (targets.length && targets.at(-1)! >= local - MIN_GAP) targets.pop();
+    targets.push(local);
+  }
+  return targets.filter(frame => frame > (latest ? latest.frame + MIN_GAP : start));
+}
+
 export class IncrementalScenarioSimulation {
-  #saved: SavedPrefix | undefined;
+  #saved: SavedPrefix[] = [];
   #expiry: ReturnType<typeof setTimeout> | undefined;
   #previous: InputDescription | undefined;
-  #preferredFrame: number | undefined;
   constructor(private readonly now: () => number = () => performance.now()) {}
   /** 最近一次复用的切面帧；null 表示本次从头执行。 */
   resumedFromFrame: number | null = null;
@@ -78,8 +107,7 @@ export class IncrementalScenarioSimulation {
     if (this.#expiry !== undefined) clearTimeout(this.#expiry);
     this.#expiry = undefined;
     this.#previous = undefined;
-    this.#preferredFrame = undefined;
-    this.#saved = undefined;
+    this.#saved = [];
     this.resumedFromFrame = null;
   }
 
@@ -90,40 +118,31 @@ export class IncrementalScenarioSimulation {
     const initialFrame = resolveScenarioInitialFrame(scenario);
     const description = describeInputs(scenario, plan, initialFrame);
     const changed = firstChangedFrame(this.#previous, description);
-    // 留一秒供左右拖动。保存帧也属于历史，不能覆盖变化帧。
-    if (changed === -Infinity) this.#preferredFrame = undefined;
-    else if (changed <= endFrame) this.#preferredFrame = Math.max(initialFrame, changed - 31);
-    const target = Math.min(
-      endFrame - 1,
-      this.#preferredFrame ?? Math.floor((initialFrame + endFrame) / 2),
-    );
-    // 每次成功后，保存点及以前的输入都与 #previous 相同。
-    const saved = this.#saved;
-    let schedule: CombatInputSchedule;
-    if (saved && saved.frame < endFrame && saved.frame < changed) {
-      this.resumedFromFrame = saved.frame;
-      schedule = this.#fork(saved, plan);
-    } else {
-      this.#saved = undefined;
-      schedule = service.createScheduledCombat(scenario, plan, initialFrame);
-    }
-    // 只在离编辑处超过三秒时前移切面，短轴免去保存和恢复成本。
-    const resumed = this.resumedFromFrame;
-    const capture = resumed === null ? target > initialFrame : target > resumed + 90;
-    let candidate: SavedPrefix | undefined;
-    if (capture) {
-      const startedAt = this.now();
-      schedule.advanceToFrame(target);
-      if (
-        (resumed !== null || this.now() - startedAt >= 25) &&
-        schedule.session.runtime.readHistory().length <= PREVIEW_HISTORY_LIMIT
-      ) {
-        candidate = { frame: target, checkpoint: schedule.save() };
+    // 保存帧上的输入已经执行。仅缩短终止线时，线后的有效切面仍可用于再次延长。
+    const valid = this.#saved.filter(saved => saved.frame < changed);
+    const saved = valid.findLast(point => point.frame <= endFrame);
+    const schedule = saved
+      ? this.#fork(saved, plan)
+      : service.createScheduledCombat(scenario, plan, initialFrame);
+    this.resumedFromFrame = saved?.frame ?? null;
+    // 仅在最后一个切面之后追加，确保所有保存点共享同一段回执历史。
+    const latest = valid.at(-1);
+    if (saved === latest) {
+      const targets = checkpointTargets(description, initialFrame, endFrame, changed, latest);
+      let startedAt = this.now();
+      for (const frame of targets) {
+        schedule.advanceToFrame(frame);
+        if (this.now() - startedAt < MIN_PREFIX_MS) continue;
+        if (schedule.session.runtime.readHistory().length > PREVIEW_HISTORY_LIMIT) break;
+        // 保留前面两个回退点，只移动最近的切面。
+        if (valid.length === MAX_CHECKPOINTS) valid.pop();
+        valid.push({ frame, checkpoint: schedule.save() });
+        startedAt = this.now();
       }
     }
     schedule.advanceToFrame(endFrame);
     const result = schedule.session.collectResult();
-    if (candidate) this.#saved = candidate;
+    this.#saved = valid;
     this.#previous = description;
     this.#releaseWhenIdle();
     return result;

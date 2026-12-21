@@ -1,4 +1,7 @@
-import type { CombatReceiptView } from '../../core/combat/receipt/combatReceiptHistory';
+import {
+  restoreCombatReceiptView,
+  type CombatReceiptView,
+} from '../../core/combat/receipt/combatReceiptHistory';
 import type { ScenarioBuildAttributes } from './scenarioBuildAttributes';
 import type { ScenarioDocument } from '../../core/project/schema';
 import type { RecursiveSkillChain } from './recursiveSkillChain';
@@ -22,12 +25,22 @@ import {
 type Pending = {
   request: SimulationWorkerRequest;
   receiptBase?: CombatReceiptView;
+  received?: CombatReceiptView;
   signal: AbortSignal | undefined;
   resolve(value: ScenarioSimulationRun | SimulationPlan | RecordedPlayerActions): void;
   reject(reason: Error): void;
   cleanup(): void;
 };
 const abort = () => new DOMException('模拟请求已被较新位置替代', 'AbortError');
+
+/** 首批可以从上次预览的任意已验证前缀开始，此后必须逐批接续。 */
+function receiptPrefix(task: Pending, length: number) {
+  if (task.received) return { source: task.received, length: task.received.length };
+  if (length === 0) return undefined;
+  const source = task.receiptBase;
+  if (!source) throw new Error('Missing simulation receipt prefix');
+  return { source, length };
+}
 
 /** 复制消息中的纯数据并剥离 Vue 代理；JSON 往返会把原生曲线使用的 Infinity 改成 null。 */
 function transferableData<T>(value: T): T {
@@ -99,6 +112,21 @@ export class WorkerScenarioSimulationService {
           this.buildPreview?.publish(current.request.scenario, response.buildAttributes);
         return;
       }
+      if ('receiptChunk' in response) {
+        if (obsolete()) return;
+        try {
+          current.received = restoreCombatReceiptView(
+            response.receiptChunk,
+            'take',
+            receiptPrefix(current, response.receiptPrefix),
+          );
+          current.receiptBase = undefined;
+        } catch (error) {
+          current.reject(error instanceof Error ? error : new Error(String(error)));
+          this.finish(current);
+        }
+        return;
+      }
       try {
         if (!response.ok) this.sentGameDataKey = undefined;
         // 订阅者可以同步切换方案，旧请求随即失效。
@@ -112,12 +140,7 @@ export class WorkerScenarioSimulationService {
         if (!response.ok) current.reject(new Error(response.message));
         else if ('recordedActions' in response) current.resolve(response.recordedActions);
         else {
-          const length = response.receiptPrefix ?? 0;
-          const prefix =
-            length !== 0 && current.receiptBase
-              ? { source: current.receiptBase, length }
-              : undefined;
-          if (length !== 0 && !prefix) throw new Error('Missing simulation receipt prefix');
+          const prefix = receiptPrefix(current, response.receiptPrefix ?? 0);
           const result = fromSimulationWorkerResult(response.result, prefix);
           if ('receiptHistory' in result && typeof WeakRef === 'function') {
             this.preview = { id: response.id, history: new WeakRef(result.receiptHistory) };
