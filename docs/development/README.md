@@ -46,6 +46,8 @@ GitHub Actions 在 Linux 和 Windows 上从锁文件安装，依次检查应用�
 
 界面修改必须在浏览器检查实际操作、文字、主题、缩放和布局。模拟修改除总伤外还应核对命中、资源、状态和事件顺序；恢复修改使用[切面检查工具](../../tools/performance/README.md)。
 
+[独立战斗内核实验](../../tools/wasm-battle/README.md)单独构建 Rust/Wasm，并与正式 TS 模拟器对照。日常开发和网页构建无需安装 Rust。
+
 ## 构建与静态部署
 
 ### 浏览器交互回归
