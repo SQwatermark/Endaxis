@@ -1,9 +1,5 @@
 use super::*;
-
-fn bezier(a: f64, b: f64, c: f64, d: f64, t: f64) -> f64 {
-    let u = 1. - t;
-    u * u * u * a + 3. * u * u * t * b + 3. * u * t * t * c + t * t * t * d
-}
+use rules::{bezier, bezier_parameter};
 
 // 按时间解带权三次曲线。冻结等时钟受全局倍率影响，无法按整数帧查表。
 fn sample(keys: &[Knot], t: f64) -> f64 {
@@ -22,22 +18,13 @@ fn sample(keys: &[Knot], t: f64) -> f64 {
     }
     let x = (b.time - a.time) * a.outgoing;
     let y = (b.time - a.time) * b.incoming;
-    let mut low = 0.;
-    let mut high = 1.;
-    for _ in 0..32 {
-        let mid = (low + high) * 0.5;
-        if bezier(a.time, a.time + x, b.time - y, b.time, mid) < t {
-            low = mid
-        } else {
-            high = mid
-        }
-    }
+    let parameter = bezier_parameter(a.time, a.time + x, b.time - y, b.time, t);
     bezier(
         a.value,
         a.value + x * a.slope_out,
         b.value - y * b.slope_in,
         b.value,
-        (low + high) * 0.5,
+        parameter,
     )
 }
 impl Dilation {

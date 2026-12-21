@@ -26,7 +26,7 @@ function projects(root) {
 }
 
 // 清单只记录内容摘要和项目内的索引，路径仅在本次调用中传递。
-export async function indexCorpus(input, manifest) {
+export async function loadCorpus(input, manifest, host) {
   let selection = [];
   if (manifest) {
     const raw = JSON.parse(read(manifest));
@@ -43,7 +43,7 @@ export async function indexCorpus(input, manifest) {
       return { i, index, local, digest };
     });
   } else {
-    const { parseProjectDocument } = await import('./compiled/reference.mjs');
+    const { parseProjectDocument } = host ?? (await import('./compiled/reference.mjs'));
     const source = input ?? path.join(tool, 'examples', 'Endaxis_Kernel.json');
     for (const [digest, data] of projects(source)) {
       const parsed = parseProjectDocument(data);
@@ -58,6 +58,11 @@ export async function indexCorpus(input, manifest) {
     }
   }
   if (!selection.length) throw Error('No scenarios in corpus');
+  return selection;
+}
+
+export async function indexCorpus(input, manifest) {
+  const selection = await loadCorpus(input, manifest);
   fs.writeFileSync(indexFile, JSON.stringify(selection, null, 2) + '\n');
 }
 
@@ -67,8 +72,7 @@ export function corpus() {
 }
 
 const libraries = new Map();
-export function getFixtures(selection) {
-  const entries = corpus();
+export function getFixtures(selection, entries = corpus()) {
   return selection.map(i => {
     const entry = entries[i];
     if (entry?.i !== i) throw Error('Mismatched test case ' + i);

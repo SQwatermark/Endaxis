@@ -6,6 +6,7 @@ import { Builder } from '../bridge/plan.mjs';
 import { enums } from '../bridge/schema.mjs';
 import { BattleSession } from '../bridge/session.mjs';
 import { publish } from '../bridge/publish.mjs';
+import { prepareRuntime } from '../compiled/reference.mjs';
 
 const root = import.meta.dirname + '/..';
 const read = name => JSON.parse(fs.readFileSync(root + '/' + name, 'utf8'));
@@ -49,7 +50,7 @@ const attempts = {},
   samples = [];
 // 只给与参照端完整结果一致的方案记账。审计构建还要与正常版本逐字节对齐。
 for (const entry of rows.filter(x => x.status === 'exact' && x.inputs > 0)) {
-  const { svc, scenario, end } = await corpusInput(+entry.name);
+  const { svc, repository, scenario, end } = await corpusInput(+entry.name);
   const hooks = [];
   class AuditedBuilder extends Builder {
     hook(...args) {
@@ -58,7 +59,7 @@ for (const entry of rows.filter(x => x.status === 'exact' && x.inputs > 0)) {
       return hook;
     }
   }
-  const builder = new AuditedBuilder(svc.prepareKernel(scenario, end));
+  const builder = new AuditedBuilder(prepareRuntime(repository, scenario, end).compiled);
   const plan = builder.build(scenario, end);
   const live = new BattleSession(module, plan);
   const raw = live.run();

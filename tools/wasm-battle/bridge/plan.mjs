@@ -3,6 +3,7 @@ import { compileReactions } from './infliction.mjs';
 import { commands } from './commands.mjs';
 import { ABI, tag, values } from './schema.mjs';
 import {
+  prepareRuntime,
   DAMAGE_RESISTANCE_ATTRIBUTES,
   resolveCombatSkillCooldownConfiguration,
   resolveCatalogProgram,
@@ -804,6 +805,7 @@ export class Builder {
     return { abi: ABI, data, words: data.length, meta, compiled, end, initial: c.initialFrame };
   }
 }
-export function prepareBattle(c, s, end) {
-  return new Builder(c).build(s, end);
+export function prepareBattle(repository, scenario, end) {
+  const { compiled } = prepareRuntime(repository, scenario, end);
+  return new Builder(compiled).build(scenario, end);
 }

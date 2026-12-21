@@ -1,5 +1,9 @@
 import { prepareBattle } from '../bridge/plan.mjs';
-import { fromSimulationWorkerResult, projectSkillDiagnostics } from '../compiled/reference.mjs';
+import {
+  fromSimulationWorkerResult,
+  projectSkillDiagnostics,
+  restoreCombatReceiptView,
+} from '../compiled/reference.mjs';
 import { scenario, makeEdit } from './scenario.mjs';
 import { verify } from './measure.mjs';
 
@@ -8,14 +12,31 @@ function expect(value, message) {
 }
 function client(worker) {
   let serial = 0;
-  return (command, fields = {}, transfer = [], failure = false) =>
+  return (command, fields = {}, { transfer = [], failure = false, base } = {}) =>
     new Promise((resolve, reject) => {
       const id = ++serial;
+      let prefix = base && { source: base, length: base.length };
+      let chunks = 0;
       worker.onerror = e => reject(Error(e.message + ' ' + e.filename + ':' + e.lineno));
       worker.onmessage = ({ data }) => {
-        if (data.id !== id || data.ok === failure)
-          reject(Error('Bad reply ' + command + ' ' + id + ' ' + data.message));
-        else resolve(data);
+        try {
+          expect(data.id === id, 'Unexpected reply id');
+          if ('receiptChunk' in data || 'result' in data)
+            expect(data.receiptPrefix === (base?.length ?? 0), 'Wrong shared receipt prefix');
+          if ('receiptChunk' in data) {
+            const source = restoreCombatReceiptView(data.receiptChunk, 'take', prefix);
+            prefix = { source, length: source.length };
+            chunks++;
+            return;
+          }
+          expect(data.ok === !failure, 'Bad reply ' + command + ' ' + id + ' ' + data.message);
+          if (!data.result) return resolve(data);
+          const result = fromSimulationWorkerResult(data.result, prefix);
+          expect(result.receiptHistory.length === data.entries, 'Wrong total receipt count');
+          resolve({ ...data, chunks, result });
+        } catch (error) {
+          reject(error);
+        }
       };
       worker.postMessage({ id, command, ...fields }, transfer);
     });
@@ -31,8 +52,7 @@ export async function exercise(inputs, count = 1) {
     for (const input of inputs) {
       const test = await scenario(input),
         { svc, scenario: source, end } = test;
-      const compiled = svc.prepareKernel(source, end);
-      const plan = prepareBattle(compiled, source, end);
+      const plan = prepareBattle(test.repository, source, end);
       const official = await svc.simulate(source, end);
       const edit = makeEdit(test, plan);
       const cut = edit?.cut ?? Math.floor((end + plan.initial) / 2);
@@ -43,32 +63,25 @@ export async function exercise(inputs, count = 1) {
       const expectedCut = { ...prefix, ...projectSkillDiagnostics(prefix.receiptEntries) };
       const expected = edit ? await svc.simulate(edit.changed, end) : official;
       const loadMs = performance.now();
-      await call('load', { plan }, [plan.data.buffer]);
+      await call('load', { plan }, { transfer: [plan.data.buffer] });
       const loaded = performance.now() - loadMs;
       expect(!plan.data.byteLength, 'program was cloned');
       const partial = await call('run', { frame: cut });
-      const cutResult = fromSimulationWorkerResult(partial.result);
+      const cutResult = partial.result;
       verify(expectedCut, cutResult, 'prefix ' + input.i);
       const { checkpoint, entries } = await call('save');
       const full = await call('run');
-      verify(official, fromSimulationWorkerResult(full.result), 'full ' + input.i);
+      verify(official, full.result, 'full ' + input.i);
+      let editedChunks;
       const branch = async () => {
         await call('restore', { checkpoint });
         if (edit) await call('retime', { castId: edit.id, frame: edit.frame });
-        const reply = await call('run', { from: checkpoint });
-        expect(
-          reply.receiptPrefix === entries &&
-            entries + reply.result.receiptEntries.length === reply.entries,
-          'wrong incremental result length',
-        );
-        const reconstructed = fromSimulationWorkerResult(reply.result, {
-          source: cutResult.receiptHistory,
-          length: entries,
-        });
-        return reconstructed;
+        const reply = await call('run', { from: checkpoint }, { base: cutResult.receiptHistory });
+        editedChunks = reply.chunks;
+        return reply.result;
       };
       verify(expected, await branch(), 'edited ' + input.i);
-      await call('run', { from: checkpoint + 1 }, [], true);
+      await call('run', { from: checkpoint + 1 }, { failure: true });
       const ms = [];
       for (let j = 0; j < count; j++) {
         const start = performance.now();
@@ -81,14 +94,16 @@ export async function exercise(inputs, count = 1) {
         );
       }
       await call('release', { checkpoint });
-      await call('restore', { checkpoint }, [], true);
+      await call('restore', { checkpoint }, { failure: true });
       await call('reset');
       const reload = await call('run');
-      verify(official, fromSimulationWorkerResult(reload.result), 'reset ' + input.i);
+      verify(official, reload.result, 'reset ' + input.i);
       rows.push({
         i: input.i,
         entries,
         full: full.entries,
+        fullChunks: full.chunks,
+        editedChunks,
         edited: expected.receiptEntries.length,
         cut,
         modified: !!edit,

@@ -377,16 +377,12 @@ impl Engine<'_> {
             action.resistance_percent,
         );
         let resist = ((1. - percent / 100.) * action.taken).max(0.);
-        let rolled = action.can_critical
-            && chance > EPS
-            && chance + EPS >= if self.p.sampled { self.w.random() } else { 0. };
+        let chance = if action.can_critical { chance } else { 0. };
+        let rolled =
+            chance > EPS && chance + EPS >= if self.p.sampled { self.w.random() } else { 0. };
         let factor = if rolled { 1. + increase } else { 1. };
         let critical = rolled && self.p.sampled;
-        let average = if action.can_critical {
-            1. + chance.clamp(0., 1.) * increase
-        } else {
-            1.
-        };
+        let average = 1. + chance.clamp(0., 1.) * increase;
         let level = if action.ignite {
             a.ignite
         } else if action.physical {

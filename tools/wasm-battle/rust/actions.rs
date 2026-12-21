@@ -1,35 +1,9 @@
 use super::*;
 
-pub fn compare(lhs: f64, op: Compare, rhs: f64) -> bool {
-    compare_typed(lhs as f32, op, rhs as f32, EPS as f32)
-}
-fn compare_typed<T: Copy + PartialOrd + std::ops::Add<Output = T> + std::ops::Sub<Output = T>>(
-    l: T,
-    op: Compare,
-    r: T,
-    e: T,
-) -> bool {
-    let difference = if l >= r { l - r } else { r - l };
-    match op {
-        Compare::Less => l < r - e,
-        Compare::LessOrEqual => l <= r + e,
-        Compare::Greater => l > r + e,
-        Compare::GreaterOrEqual => l >= r - e,
-        Compare::Equal => difference <= e,
-        Compare::NotEqual => difference > e,
-    }
-}
+pub use rules::compare;
+
 pub fn matches(tags: &[usize], mode: Match, has: impl Fn(usize) -> bool) -> bool {
-    let yes = if matches!(mode, Match::HasAll | Match::ExceptAll) {
-        tags.iter().copied().all(has)
-    } else {
-        tags.iter().copied().any(has)
-    };
-    if matches!(mode, Match::ExceptAny | Match::ExceptAll) {
-        !yes
-    } else {
-        yes
-    }
+    rules::matches(tags.iter().copied(), mode, has)
 }
 
 impl Engine<'_> {
@@ -207,7 +181,7 @@ impl Engine<'_> {
                             Ok(self.w.read(c, &s.board, value) as f32 as f64)
                         }
                     };
-                    compare_typed(read(left)?, op, read(right)?, EPS as f32 as f64)
+                    rules::compare_double(read(left)?, op, read(right)?)
                 } else {
                     false
                 }

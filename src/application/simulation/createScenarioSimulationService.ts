@@ -19,8 +19,12 @@ export function createScenarioSimulationService(
     'reuseCheckpoint' | 'performanceNow' | 'criticalSamples' | 'probabilitySamples'
   > = {},
 ): ScenarioSimulationService {
-  return new ScenarioSimulationService({
-    ...options,
+  return new ScenarioSimulationService({ ...options, ...standardSimulationOptions(repository) });
+}
+
+/** 正式游戏数据对应的属性、技力和终结技能量规则。 */
+export function standardSimulationOptions(repository: GameDataRepository) {
+  return {
     index: repository,
     spellInflictionSettings: skillSettings,
     resources: {
@@ -33,5 +37,5 @@ export function createScenarioSimulationService(
         otherGainPerSp: skillSettingResources.atbConsumedDefaultUspGainOther,
       },
     },
-  });
+  } satisfies ScenarioSimulationServiceOptions;
 }

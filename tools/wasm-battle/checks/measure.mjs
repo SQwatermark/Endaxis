@@ -45,11 +45,11 @@ const time = async (fn, n, value) => {
   return now() - start;
 };
 
-async function measureOne(input, module, count, reverse) {
+async function measureOne(input, module, count, reverse, compare) {
   const x = await scenario(input),
     { svc, scenario: source, end } = x;
   const official = () => svc.simulate(source, end);
-  const compile = () => prepareBattle(svc.prepareKernel(source, end), source, end);
+  const compile = () => prepareBattle(x.repository, source, end);
   const wasm = new IndependentBattle(module);
   const complete = () => {
     wasm.load(compile());
@@ -98,9 +98,11 @@ async function measureOne(input, module, count, reverse) {
   );
   add('publish', () => consume(publish(plan, final, trace)), consume(ref));
   const edit = makeEdit(x, plan);
+  let edited;
   if (edit) {
     const { cut, changed, id, frame, index } = edit;
     const expected = await svc.simulate(changed, end);
+    edited = expected;
     const live = svc.createCombatSession(source, end);
     live.advanceToFrame(cut);
     const saved = live.runtime.save();
@@ -123,6 +125,14 @@ async function measureOne(input, module, count, reverse) {
     verify(expected, runWasm(), 'wasm branch');
     add('tsEdit', () => consume(runTS()), consume(expected));
     add('wasmEdit', () => consume(runWasm()), consume(expected));
+  }
+  if (compare) {
+    const runs = await compare(input, edit);
+    for (const { name, run, afterEdit } of runs) {
+      const expected = afterEdit ? edited : ref;
+      verify(expected, await run(), name);
+      add(name, () => consume(run()), consume(expected));
+    }
   }
   const samples = {};
   for (const task of tasks) {
@@ -159,7 +169,7 @@ async function measureOne(input, module, count, reverse) {
   };
 }
 
-export async function measure({ bytes, inputs, count, reverse }) {
+export async function measure({ bytes, inputs, count, reverse }, compare) {
   const start = now();
   const module = new WebAssembly.Module(bytes);
   const init = now() - start;
@@ -167,7 +177,7 @@ export async function measure({ bytes, inputs, count, reverse }) {
   for (const x of reverse ? inputs.toReversed() : inputs) {
     if (typeof postMessage === 'function') postMessage({ progress: 'Scenario ' + x.i });
     try {
-      rows.push(await measureOne(x, module, count, reverse));
+      rows.push(await measureOne(x, module, count, reverse, compare));
     } catch (e) {
       throw Error('#' + x.i + ' ' + e.stack?.slice(0, 800));
     }

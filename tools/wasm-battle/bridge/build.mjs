@@ -32,22 +32,24 @@ function rust() {
     out += reader(name, 'Self{' + init(s) + '}');
   }
   for (const [name, options] of Object.entries(unions)) {
+    // 公共规则的枚举按同一份传输表解码，计算代码不依赖传输层的编号。
+    const shared = name === 'Compare' || name === 'Match';
     const simple = Object.values(options).every(x => !Object.keys(x).length);
-    out +=
-      '#[derive(Debug' +
-      (simple || name === 'Value' ? ',Clone,Copy,PartialEq' : '') +
-      ')] pub enum ' +
-      name +
-      '{\n';
+    const derives = simple || name === 'Value' ? ',Clone,Copy,PartialEq' : '';
+    const variants = [];
     const arms = [];
     Object.entries(options).forEach(([tag, shape], index) => {
       const unit = Object.keys(shape).length === 0;
-      out += tag + (unit ? '' : '{' + decl(shape) + '}') + ',\n';
+      variants.push(tag + (unit ? '' : '{' + decl(shape) + '}'));
       arms.push(index + '=>Self::' + tag + (unit ? '' : '{' + init(shape) + '}'));
     });
-    out +=
-      '}\n' +
-      reader(name, 'match input.word() as usize {' + arms.join(',\n') + ',_=>unreachable!() }');
+    out += shared
+      ? 'pub use crate::rules::' + name + ';\n'
+      : '#[derive(Debug' + derives + ')] pub enum ' + name + '{\n' + variants.join(',\n') + '\n}\n';
+    out += reader(
+      name,
+      'match input.word() as usize {' + arms.join(',\n') + ',_=>unreachable!() }',
+    );
   }
   for (const [name, keys] of Object.entries(enums)) {
     out +=

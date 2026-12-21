@@ -1,0 +1,9 @@
+{
+  "extends": "../../../tsconfig.node.json",
+  "compilerOptions": {
+    "erasableSyntaxOnly": false,
+    "types": ["node", "vite/client"]
+  },
+  "include": ["./**/*.ts"],
+  "exclude": []
+}

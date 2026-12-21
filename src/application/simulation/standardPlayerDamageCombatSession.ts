@@ -16,13 +16,19 @@ import {
   type StandardPlayerDamageScenarioResult,
 } from './scenarioSimulationRuntime';
 
-/** 应用层对完整战斗会话、固定程序树和当前候选输入的组合。 */
-export class StandardPlayerDamageCombatSession {
+type ProjectCombatResult<Result> = (
+  snapshot: ReturnType<CombatRuntimeSession['readStandardResult']>,
+  program: CombatRuntimeProgram,
+) => Result;
+
+/** 推进和分叉只依赖战斗程序，结果如何读取由创建会话的一侧决定。 */
+export class StandardPlayerDamageCombatSession<Result = StandardPlayerDamageScenarioResult> {
   constructor(
     readonly runtime: CombatRuntimeSession,
     readonly compiled: CombatRuntimeProgram,
     readonly environment: RestoredCombatEnvironmentInput,
     private readonly programs: CombatRuntimeAssembly['fixedPrograms'],
+    private readonly project: ProjectCombatResult<Result>,
   ) {}
 
   advanceToFrame(endFrame: number): void {
@@ -32,25 +38,23 @@ export class StandardPlayerDamageCombatSession {
     this.runtime.advanceFrames(endFrame - this.runtime.frame);
   }
 
-  collectResult(): StandardPlayerDamageScenarioResult {
-    return collectScenarioResult(
-      this.runtime.readStandardResult(this.compiled.resources),
-      this.compiled,
-    );
+  collectResult(): Result {
+    return this.project(this.runtime.readStandardResult(this.compiled.resources), this.compiled);
   }
 
-  captureFork(): () => StandardPlayerDamageCombatSession {
+  captureFork(): () => StandardPlayerDamageCombatSession<Result> {
     const fork = this.runtime.captureFork();
     const { compiled, environment } = this;
-    const programs = this.programs;
-    return () => new StandardPlayerDamageCombatSession(fork(), compiled, environment, programs);
+    const { programs, project } = this;
+    return () =>
+      new StandardPlayerDamageCombatSession(fork(), compiled, environment, programs, project);
   }
 
   fork(
     checkpoint: CombatRuntimeCheckpoint,
     compiled: CombatRuntimeProgram = this.compiled,
     environment: RestoredCombatEnvironmentInput = this.environment,
-  ): StandardPlayerDamageCombatSession {
+  ): StandardPlayerDamageCombatSession<Result> {
     const program = getCombatRuntimeProgram(compiled);
     const restore = createRestoreAssembly(program, environment, this.programs);
     return new StandardPlayerDamageCombatSession(
@@ -58,6 +62,7 @@ export class StandardPlayerDamageCombatSession {
       program,
       environment,
       this.programs,
+      this.project,
     );
   }
 }
@@ -67,6 +72,14 @@ export function createStandardPlayerDamageCombatSession(
   compiled: CombatRuntimeAssemblyOptions,
   environment: RestoredCombatEnvironmentInput,
 ): StandardPlayerDamageCombatSession {
+  return createCombatSession(compiled, environment, collectScenarioResult);
+}
+
+export function createCombatSession<Result>(
+  compiled: CombatRuntimeAssemblyOptions,
+  environment: RestoredCombatEnvironmentInput,
+  project: ProjectCombatResult<Result>,
+): StandardPlayerDamageCombatSession<Result> {
   const assembly = new CombatRuntimeAssembly(compiled);
   const program = getCombatRuntimeProgram(compiled);
   const programs = assembly.fixedPrograms;
@@ -75,6 +88,7 @@ export function createStandardPlayerDamageCombatSession(
     program,
     environment,
     programs,
+    project,
   );
 }
 

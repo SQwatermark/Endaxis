@@ -63,6 +63,50 @@ export interface ScenarioSimulationServiceOptions extends PlayerDamageRules {
   readonly mechanicAdapters?: MechanicAdapterRegistry;
 }
 
+/** 每套规则只解析一次默认资源和机制。外部采样器不属于战斗切面。 */
+export function resolveSimulationOptions(options: ScenarioSimulationServiceOptions) {
+  return {
+    ...options,
+    usesRuntimeSampling:
+      options.criticalSamples === undefined && options.probabilitySamples === undefined,
+    elementalInflictionDocument: options.elementalInflictionDocument ?? elementalAttachments,
+    compoundStatusFactories: options.compoundStatusFactories ?? compoundStatusFactories,
+    mechanicAdapters:
+      options.mechanicAdapters ?? new MechanicAdapterRegistry([contingencyContractMechanicAdapter]),
+  };
+}
+
+/** 每次模拟拥有独立的随机状态。普通整轴、分帧会话和执行追踪共用同一套规则。 */
+export function createStandardSimulationInput(
+  options: ReturnType<typeof resolveSimulationOptions>,
+  scenario: ScenarioDocument,
+  endFrame: number,
+  liveInputStart?: CompileScenarioRuntimeAssemblyOptions['liveInputStart'],
+): RunStandardPlayerDamageScenarioInput {
+  const randomSettings = resolveBattleSettings(scenario.battle).random;
+  const randomState = createSimulationRandomState();
+  const randomSource = new SimulationRandomSource(randomSettings, () => randomState);
+  return {
+    scenario,
+    endFrame,
+    criticalSamples: options.criticalSamples ?? randomSource,
+    probabilitySamples: options.probabilitySamples ?? randomSource,
+    randomMode: randomSettings.mode,
+    simulationRandomSettings: randomSettings,
+    ...(options.usesRuntimeSampling ? { randomState } : {}),
+    resolveNonRandomRuntimeSnapshot: options.resolveNonRandomRuntimeSnapshot,
+    elementalInflictionDocument: options.elementalInflictionDocument,
+    spellInflictionSettings: options.spellInflictionSettings,
+    compoundStatusFactories: options.compoundStatusFactories,
+    options: {
+      liveInputStart,
+      index: options.index,
+      resources: options.resources,
+      mechanicAdapters: options.mechanicAdapters,
+    },
+  };
+}
+
 export type ScenarioSimulationPerformanceOutcome = 'completed' | 'aborted' | 'failed';
 
 /** 一次 simulate 调用的墙钟耗时；各阶段互斥，可直接堆叠展示。 */
@@ -98,24 +142,13 @@ function assertNotAborted(signal: AbortSignal | undefined): void {
  * 不缓存完整结果；可选复用未变化的前缀切面。想换数据或规则就新建一个实例。
  */
 export class ScenarioSimulationService {
-  readonly #options: ScenarioSimulationServiceOptions;
-  readonly #usesRuntimeSampling: boolean;
+  readonly #options: ReturnType<typeof resolveSimulationOptions>;
   readonly #incrementalSimulation: IncrementalScenarioSimulation;
   readonly #performanceNow: () => number;
   readonly #performanceSubscribers = new Set<ScenarioSimulationPerformanceSubscriber>();
 
   constructor(options: ScenarioSimulationServiceOptions) {
-    // 外部采样器的状态不属于战斗切面，不能跨模拟复用已经消耗过的历史。
-    this.#usesRuntimeSampling =
-      options.criticalSamples === undefined && options.probabilitySamples === undefined;
-    this.#options = {
-      ...options,
-      elementalInflictionDocument: options.elementalInflictionDocument ?? elementalAttachments,
-      compoundStatusFactories: options.compoundStatusFactories ?? compoundStatusFactories,
-      mechanicAdapters:
-        options.mechanicAdapters ??
-        new MechanicAdapterRegistry([contingencyContractMechanicAdapter]),
-    };
+    this.#options = resolveSimulationOptions(options);
     this.#performanceNow = options.performanceNow ?? (() => globalThis.performance.now());
     this.#incrementalSimulation = new IncrementalScenarioSimulation(this.#performanceNow);
   }
@@ -254,12 +287,12 @@ export class ScenarioSimulationService {
     endFrame: number,
     continuationPlan?: ContinuationPlan,
   ): StandardPlayerDamageScenarioResult {
-    if (this.#options.reuseCheckpoint && !continuationPlan && this.#usesRuntimeSampling) {
+    if (this.#options.reuseCheckpoint && !continuationPlan && this.#options.usesRuntimeSampling) {
       return this.#incrementalSimulation.run(this, scenario, endFrame);
     }
     this.#incrementalSimulation.clear();
     return runStandardPlayerDamageScenarioSimulation({
-      ...this.#createStandardSimulationInput(scenario, endFrame),
+      ...createStandardSimulationInput(this.#options, scenario, endFrame),
       continuationPlan,
     });
   }
@@ -310,7 +343,7 @@ export class ScenarioSimulationService {
   /** 返回同一次编译的干员面板和开场状态；不执行时间轴输入或推进时间。 */
   initializeCombat(scenario: ScenarioDocument) {
     const { compiled } = prepareStandardPlayerDamageScenarioRuntime(
-      this.#createStandardSimulationInput(scenario, 0, { frame: 0 }),
+      createStandardSimulationInput(this.#options, scenario, 0, { frame: 0 }),
     );
     return { runtime: new CombatRuntimeAssembly(compiled), operators: compiled.operators };
   }
@@ -333,48 +366,19 @@ export class ScenarioSimulationService {
     endFrame: number,
     liveInputStart?: CompileScenarioRuntimeAssemblyOptions['liveInputStart'],
   ): StandardPlayerDamageCombatSession {
-    if (!this.#usesRuntimeSampling) {
+    if (!this.#options.usesRuntimeSampling) {
       throw new Error('checkpoint combat sessions require the stateful simulation random source');
     }
     const { compiled, restoredEnvironment } = prepareStandardPlayerDamageScenarioRuntime(
-      this.#createStandardSimulationInput(scenario, endFrame, liveInputStart),
+      createStandardSimulationInput(this.#options, scenario, endFrame, liveInputStart),
     );
     return createStandardPlayerDamageCombatSession(compiled, restoredEnvironment);
-  }
-
-  #createStandardSimulationInput(
-    scenario: ScenarioDocument,
-    endFrame: number,
-    liveInputStart?: CompileScenarioRuntimeAssemblyOptions['liveInputStart'],
-  ): RunStandardPlayerDamageScenarioInput {
-    const randomSettings = resolveBattleSettings(scenario.battle).random;
-    const randomState = createSimulationRandomState();
-    const randomSource = new SimulationRandomSource(randomSettings, () => randomState);
-    return {
-      scenario,
-      endFrame,
-      criticalSamples: this.#options.criticalSamples ?? randomSource,
-      probabilitySamples: this.#options.probabilitySamples ?? randomSource,
-      randomMode: randomSettings.mode,
-      simulationRandomSettings: randomSettings,
-      ...(this.#usesRuntimeSampling ? { randomState } : {}),
-      resolveNonRandomRuntimeSnapshot: this.#options.resolveNonRandomRuntimeSnapshot,
-      elementalInflictionDocument: this.#options.elementalInflictionDocument,
-      spellInflictionSettings: this.#options.spellInflictionSettings,
-      compoundStatusFactories: this.#options.compoundStatusFactories,
-      options: {
-        liveInputStart,
-        index: this.#options.index,
-        resources: this.#options.resources,
-        mechanicAdapters: this.#options.mechanicAdapters,
-      },
-    };
   }
 
   /** 执行追踪从历史输入重放到预览终点，不读写交互模拟的切面。 */
   diagnoseExecution(scenario: ScenarioDocument, trace: ActionExecutionTrace) {
     return runStandardPlayerDamageScenarioSimulation({
-      ...this.#createStandardSimulationInput(scenario, previewEndFrame(scenario)),
+      ...createStandardSimulationInput(this.#options, scenario, previewEndFrame(scenario)),
       executionTrace: trace,
     });
   }

@@ -69,5 +69,5 @@ export function prepare({
     );
   }
   const svc = createScenarioSimulationService(index, { reuseCheckpoint: false });
-  return { scenario, svc, end };
+  return { scenario, svc, repository: index, end };
 }

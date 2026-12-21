@@ -1,6 +1,5 @@
-import * as host from '../compiled/reference.mjs';
-
-export async function scenario({ data, index, i }) {
+export async function scenario({ data, index, i }, host) {
+  host ??= await import('../compiled/reference.mjs');
   const parsed = host.parseProjectDocument(data);
   if (!parsed.ok) throw Error('Invalid document ' + i);
   const project = parsed.value;
@@ -12,7 +11,7 @@ export async function scenario({ data, index, i }) {
   if (!scenario) throw Error('Unknown scenario index ' + index + ' for input ' + i);
   const end = scenario.battle.simulationRange?.endFrame ?? scenario.battle.durationFrames;
   const svc = host.createScenarioSimulationService(repo, { reuseCheckpoint: false });
-  return { name: String(i), svc, scenario, end };
+  return { name: String(i), repository: repo, svc, scenario, end };
 }
 
 export function makeEdit({ scenario }, plan) {

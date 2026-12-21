@@ -1,6 +1,8 @@
 //! 实验用独立战斗内核。每个 Wasm 实例有自己的程序、世界、切面和输出缓冲。
 //! 只有 load、advance、save 等粗粒度入口。动作执行期间不回调宿主。
 use std::cell::RefCell;
+#[path = "../shared/rules.rs"]
+mod rules;
 mod wire;
 // 仅在覆盖率构建里统计实际执行的指令，计数不进入战斗状态或切面。
 #[cfg(battle_coverage)]

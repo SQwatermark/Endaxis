@@ -5,7 +5,7 @@ import path from 'node:path';
 const root = path.resolve(import.meta.dirname, '..');
 const entry = path.join(root, 'bridge', 'worker.mjs');
 const projection = String.raw`
-export {toSimulationWorkerResult} from '/src/application/simulation/scenarioSimulationWorkerProtocol'
+export {postSimulationResult} from '/src/application/simulation/scenarioSimulationWorkerProtocol'
 export {collectScenarioResult} from '/src/application/simulation/scenarioSimulationRuntime'
 export {projectSkillDiagnostics} from '/src/core/projection/skillDiagnostics'
 export {CombatReceiptCollector} from '/src/core/combat/receipt/combatReceipt'

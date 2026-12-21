@@ -25,7 +25,7 @@ for (const entry of candidates) {
       scenario.battle.random = random;
       const { svc, end } = original;
       const ref = await svc.simulate(scenario, end);
-      const plan = prepareBattle(svc.prepareKernel(scenario, end), scenario, end);
+      const plan = prepareBattle(original.repository, scenario, end);
       const battle = new IndependentBattle(module, plan);
       const edit = makeEdit({ scenario }, plan);
       const cut = edit?.cut ?? Math.floor((plan.initial + end) / 2);

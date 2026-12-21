@@ -5,7 +5,7 @@
 import { PROJECT_FPS, type ScenarioDocument } from '../../core/project/schema';
 import { encodeProjectNumber } from '../../core/project/serialization';
 import { resolveScenarioInitialFrame } from '../../core/project/skillCastPlacement';
-import type { CombatInputSchedule, CombatInputScheduleCheckpoint } from './combatInputSchedule';
+import type { CombatInputScheduleCheckpoint } from './combatInputSchedule';
 import type { ScenarioSimulationService } from './scenarioSimulationService';
 import { assertScenarioSimulationEndFrame } from './runStandardPlayerDamageScenarioSimulation';
 
@@ -16,6 +16,18 @@ import {
 } from './scenarioSimulationInputs';
 
 type InputPlan = ReturnType<ScenarioSimulationService['compileInputSchedule']>;
+
+/** 已在切面之前启动的连续组由切面继续驱动。只替换边界帧及之后尚未提交的操作。 */
+export function remainingCombatInputPlan(plan: InputPlan, boundary: number) {
+  const inputs = plan.inputs.filter(input => input.frame >= boundary);
+  const ids = new Set(inputs.flatMap(input => (input.skills ?? []).map(skill => skill.castId)));
+  return {
+    inputs,
+    groups: plan.groups.filter(group => group.castIds.every(id => ids.has(id))),
+    customSkillPrograms: plan.customSkillPrograms.filter(binding => ids.has(binding.castId)),
+  };
+}
+
 interface SavedPrefix {
   frame: number;
   checkpoint: CombatInputScheduleCheckpoint;
@@ -122,7 +134,7 @@ export class IncrementalScenarioSimulation {
     const valid = this.#saved.filter(saved => saved.frame < changed);
     const saved = valid.findLast(point => point.frame <= endFrame);
     const schedule = saved
-      ? this.#fork(saved, plan)
+      ? saved.checkpoint.replaceFuture(remainingCombatInputPlan(plan, saved.frame + 1))
       : service.createScheduledCombat(scenario, plan, initialFrame);
     this.resumedFromFrame = saved?.frame ?? null;
     // 仅在最后一个切面之后追加，确保所有保存点共享同一段回执历史。
@@ -152,15 +164,5 @@ export class IncrementalScenarioSimulation {
     if (this.#expiry !== undefined) clearTimeout(this.#expiry);
     // 只为一轮连续编辑付出额外内存，停手后不长期保留。
     this.#expiry = setTimeout(() => this.clear(), PREVIEW_IDLE_MS);
-  }
-
-  #fork(saved: SavedPrefix, plan: InputPlan): CombatInputSchedule {
-    const inputs = plan.inputs.filter(input => input.frame > saved.frame);
-    const ids = new Set(inputs.flatMap(input => (input.skills ?? []).map(skill => skill.castId)));
-    return saved.checkpoint.replaceFuture({
-      inputs,
-      groups: plan.groups.filter(group => group.castIds.every(id => ids.has(id))),
-      customSkillPrograms: plan.customSkillPrograms.filter(binding => ids.has(binding.castId)),
-    });
   }
 }

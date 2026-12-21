@@ -2,23 +2,8 @@ import { build } from 'vite';
 import path from 'node:path';
 
 const dir = import.meta.dirname;
-export function edit(source, find, replacement) {
-  const idx = source.indexOf(find);
-  if (idx < 0 || source.indexOf(find, idx + 1) >= 0)
-    throw Error('Unexpected integration point: ' + find);
-  return source.slice(0, idx) + replacement + source.slice(idx + find.length);
-}
 
-export async function bundle(
-  id,
-  {
-    adjust,
-    application,
-    extra = '',
-    root = '/src/application/simulation/createScenarioSimulationService',
-    map = false,
-  } = {},
-) {
+export async function bundle(id, { adjust, extra = '', map = false } = {}) {
   const entry = 'measure-entry';
   await build({
     configFile: false,
@@ -38,16 +23,11 @@ export async function bundle(
             "export { parseProjectDocument } from '/src/core/project/serialization';",
             "export { createProjectGameDataRepository } from '/src/data/projectGameDataRepository';",
             "export { getProjectDefinitionLibrary, withProjectDefinitions } from '/src/core/project/projectDefinitionLibrary';",
-            "export { createScenarioSimulationService } from '" + root + "';",
+            "export { createScenarioSimulationService } from '/src/application/simulation/createScenarioSimulationService';",
             extra,
           ].join('\n');
         },
         transform(source, file) {
-          if (
-            application &&
-            file.endsWith('/src/application/simulation/scenarioSimulationService.ts')
-          )
-            return { code: application(source.replaceAll('\r\n', '\n')), map: null };
           if (!adjust || !file.includes('/src/core/')) return;
           const code = adjust(
             source.replaceAll('\r\n', '\n'),

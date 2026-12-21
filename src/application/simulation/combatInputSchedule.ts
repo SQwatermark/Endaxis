@@ -14,6 +14,7 @@ import {
   type ScheduledSkillInput,
 } from '../../core/combat/state/environmentState';
 import type { StandardPlayerDamageCombatSession } from './standardPlayerDamageCombatSession';
+import type { StandardPlayerDamageScenarioResult } from './scenarioSimulationRuntime';
 
 /** 排程器在指定帧提交的一组人工输入。同帧技能按数组顺序，切人及人工标记保留各自的执行阶段。 */
 export interface ScheduledCombatFrameInput extends CombatFrameInput {
@@ -42,9 +43,9 @@ function ownPlan({
 }
 
 const scheduleRestoration = Symbol('combat input schedule restoration');
-interface SavedSchedule {
+interface SavedSchedule<Result> {
   readonly plan: ReturnType<typeof ownPlan>;
-  readonly forkSession: () => StandardPlayerDamageCombatSession;
+  readonly forkSession: () => StandardPlayerDamageCombatSession<Result>;
   readonly inputBoundary: number;
   readonly skills?: CombatInputRuntimeState;
 }
@@ -53,8 +54,8 @@ interface SavedSchedule {
  * 一个试跑分支的人工输入驱动。战斗只接收当前帧，不持有未来排程。
  * 延长观察直接继续当前分支；回退后重建驱动，禁止沿用旧候选游标。
  */
-export class CombatInputSchedule {
-  readonly #plan: SavedSchedule['plan'];
+export class CombatInputSchedule<Result = StandardPlayerDamageScenarioResult> {
+  readonly #plan: SavedSchedule<Result>['plan'];
   readonly #generation: number;
   #inputBoundary: number;
   #nextIndex: number;
@@ -62,10 +63,12 @@ export class CombatInputSchedule {
   readonly #skills?: CombatInputRuntime;
 
   constructor(
-    readonly session: StandardPlayerDamageCombatSession,
+    readonly session: StandardPlayerDamageCombatSession<Result>,
     source:
       | CombatInputPlan
-      | { readonly [scheduleRestoration]: Pick<SavedSchedule, 'plan' | 'skills'> } = { inputs: [] },
+      | { readonly [scheduleRestoration]: Pick<SavedSchedule<Result>, 'plan' | 'skills'> } = {
+      inputs: [],
+    },
   ) {
     if (hasScheduledInputs(session.compiled)) {
       throw new Error('candidate schedule requires a session without prearranged inputs');
@@ -119,7 +122,7 @@ export class CombatInputSchedule {
     }
   }
 
-  save(): CombatInputScheduleCheckpoint {
+  save(): CombatInputScheduleCheckpoint<Result> {
     this.#assertCurrent();
     return new CombatInputScheduleCheckpoint({
       forkSession: this.session.captureFork(),
@@ -194,15 +197,15 @@ export class CombatInputSchedule {
 }
 
 /** 排程切面独立于原会话。声明只读共享，分支各自恢复战斗和接续游标。 */
-class CombatInputScheduleCheckpoint {
-  readonly #saved: SavedSchedule;
+class CombatInputScheduleCheckpoint<Result = StandardPlayerDamageScenarioResult> {
+  readonly #saved: SavedSchedule<Result>;
 
-  constructor(saved: SavedSchedule) {
+  constructor(saved: SavedSchedule<Result>) {
     this.#saved = saved;
   }
 
   /** 保留已有排程，可在保存点之后追加输入。 */
-  fork(additions?: Omit<CombatInputPlan, 'continuationPlan'>): CombatInputSchedule {
+  fork(additions?: Omit<CombatInputPlan, 'continuationPlan'>): CombatInputSchedule<Result> {
     if (additions) return this.#resume('append', additions);
     const { plan, skills, forkSession } = this.#saved;
     return new CombatInputSchedule(forkSession(), {
@@ -211,11 +214,11 @@ class CombatInputScheduleCheckpoint {
   }
 
   /** 只替换未提交的输入。已启动或已停止的连续组保留原定义和游标。 */
-  replaceFuture(plan: CombatInputPlan): CombatInputSchedule {
+  replaceFuture(plan: CombatInputPlan): CombatInputSchedule<Result> {
     return this.#resume('replace', plan);
   }
 
-  #resume(mode: 'append' | 'replace', plan: CombatInputPlan): CombatInputSchedule {
+  #resume(mode: 'append' | 'replace', plan: CombatInputPlan): CombatInputSchedule<Result> {
     const saved = this.#saved;
     validateFrames(plan.inputs, saved.inputBoundary);
     const {

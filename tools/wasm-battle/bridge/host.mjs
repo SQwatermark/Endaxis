@@ -1,15 +1,5 @@
-import { bundle, edit } from '../bundle.mjs';
+import { bundle } from '../bundle.mjs';
 await bundle('reference', {
-  // 暴露与 simulate 相同的完整前置编译和兼容检查，只对本地实验包生效。
-  application: s =>
-    edit(
-      s,
-      '  #runSimulation(',
-      `  prepareKernel(scenario,endFrame) {
-     return prepareStandardPlayerDamageScenarioRuntime(this.#createStandardSimulationInput(scenario,endFrame)).compiled;
-  }
-  #runSimulation(`,
-    ),
   adjust: (s, path) =>
     path === 'buffs/combatBuffDefinitions.ts'
       ? s + '\nexport {resolveCatalogProgram};'
@@ -17,6 +7,7 @@ await bundle('reference', {
         ? s + '\nexport {fallbackNativeSkillType, nativeSkillInterruptPriority};'
         : undefined,
   extra: `
+  export {prepareRuntime} from '/tools/wasm-battle/shared/prepare';
   export {fallbackNativeSkillType, nativeSkillInterruptPriority} from '/src/core/combat/abilities/abilitySystemRuntime';
   export {classifyDamageTags,injectDamageScaleAttributes} from '/src/core/combat/damage/damageScaleAttributes';
   export {DamageScaleAccumulator} from '/src/core/combat/damage/damageScale';
@@ -27,7 +18,8 @@ await bundle('reference', {
   export {PHYSICAL_NO_GUARD_BUFF,PHYSICAL_INFLICTION_BUFFS} from '/src/core/combat/status/physicalInfliction';
   export {ABILITY_EVENT_ACTION_CONTEXT_BINDINGS} from '/packages/game-data-contract/src/abilityEvents';
   export {summarizeModifierCondition} from '/src/core/combat/damage/modifierConditionSummary';
-  export {toSimulationWorkerResult,fromSimulationWorkerResult} from '/src/application/simulation/scenarioSimulationWorkerProtocol';
+  export {postSimulationResult,fromSimulationWorkerResult} from '/src/application/simulation/scenarioSimulationWorkerProtocol';
+  export {restoreCombatReceiptView} from '/src/core/combat/receipt/combatReceiptHistory';
   export {collectScenarioResult} from '/src/application/simulation/scenarioSimulationRuntime';
   export {projectSkillDiagnostics} from '/src/core/projection/skillDiagnostics';
   export {CombatReceiptCollector} from '/src/core/combat/receipt/combatReceipt';

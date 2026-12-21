@@ -1,8 +1,15 @@
 # 独立战斗内核实验
 
-用同一份 Endaxis 项目分别运行正式 TypeScript 模拟器和独立 Rust/Wasm 内核，检查两者输出的回执、资源曲线和诊断是否一致。实验独立构建，网页仍使用正式模拟器。继续开发前请读[内核交接说明](HANDOFF.md)。
+这里用同一份 Endaxis 项目对照正式 TypeScript 模拟器和两种 Rust/Wasm 实现。网页仍使用正式模拟器。继续移植前请读[交接说明](HANDOFF.md)，其中记录了架构取舍、验证范围、性能和待处理问题。
 
-## 第一次运行
+| 实现                              | 适用场景                                                         | 入口                                                      |
+| --------------------------------- | ---------------------------------------------------------------- | --------------------------------------------------------- |
+| [从 TS 编译的内核](aot/README.md) | 验证战斗规则、切面与改轴结果，逐步将耗时部分替换为静态 Rust 实现 | `npm run build:wasm-battle` 和 `npm run test:wasm-battle` |
+| [手写原型](PROTOTYPE.md)          | 研究紧凑的战斗状态与执行方式，在规则已覆盖的方案上测量速度       | `node tools/wasm-battle/check.mjs`                        |
+
+两者从[相同的场景编译结果](shared/prepare.ts)生成各自的内核输入，共用 [shared/rules.rs](shared/rules.rs) 中的数值比较、标签集合判断和时间曲线计算。每次模拟只使用一种内核。三方对照的运行方式见[同轴计时](aot/README.md#同轴计时)。
+
+## 运行手写原型
 
 使用仓库要求的 Node.js 22.12 或更高版本、npm 和安装了 `wasm32-unknown-unknown` 目标的 Rust 工具链。在仓库根目录执行下列命令。已安装锁定的 npm 依赖和 Rust 目标时可直接运行最后一行。
 
@@ -16,16 +23,16 @@ node tools/wasm-battle/check.mjs
 
 默认检查使用仓库自带的游戏定义，生成投射物与子技能、四人连携、战技替换三个示例。可将 `tools/wasm-battle/examples/Endaxis_Kernel.json` 导入正式网页查看。脚本会比较完整模拟、分段推进、切面恢复、改轴和重置结果。受控用例或任一示例出现不支持的规则都会使检查失败。
 
-## 浏览器及性能
+### 浏览器及性能
 
 ```sh
 node tools/wasm-battle/check.mjs --chrome
 node tools/wasm-battle/check.mjs --benchmark
 ```
 
-可选的浏览器检查用 Playwright 启动本机 Chrome。它通过独立 Worker 传输编译后的程序，核对完整结果和复用回执前缀后的增量结果。`--benchmark` 包含 `--chrome`，额外测量完整重算、切面改轴、编译、内核推进和回执投影。性能口径见[交接说明](HANDOFF.md#性能口径)。
+可选的浏览器检查用 Playwright 启动本机 Chrome。它通过独立 Worker 传输编译后的程序，核对完整结果和复用回执前缀后的增量结果。`--benchmark` 包含 `--chrome`，额外测量完整重算、切面改轴、编译、内核推进和回执投影。性能口径见[手写原型说明](PROTOTYPE.md#性能口径)。
 
-## 使用自己的方案
+### 使用自己的方案
 
 ```sh
 node tools/wasm-battle/check.mjs --corpus ./tmp/projects --chrome
@@ -44,7 +51,7 @@ node tools/wasm-battle/check.mjs --manifest ./tmp/battle-cases.json --benchmark
 
 `--manifest` 与 `--corpus` 二选一。清单是数组，每项记录从 0 开始的连续编号 `i`、项目内方案下标 `index`、输入分组 `local` 和去掉开头 BOM 后的 UTF-8 文本 SHA-256 摘要 `digest`。自动索引的项目属于本地组。混合清单中 `local` 为 `false` 的文件从 `ENDAXIS_PUBLIC_INPUT` 指定的目录读取。改名不影响匹配，改动文件内容后需重新生成清单。
 
-## 阅读输出
+### 阅读输出
 
 以下目录相对于 `tools/wasm-battle/`，均为本地生成。复测时以本次运行选项对应的文件为准。请勿提交生成的项目、原始回执或样本清单。
 
@@ -64,5 +71,4 @@ node tools/wasm-battle/check.mjs --manifest ./tmp/battle-cases.json --benchmark
 
 - 编译器找不到 `std` 时，检查当前 `rustc` 所属工具链是否安装了 Wasm 目标。
 - 找不到源项目时，检查两组输入目录、文件摘要和项目内方案下标。
-- 提示 `Unexpected integration point` 时，检查[参照入口](bridge/host.mjs)与正式服务的编译接口。正式实现重构后应同步调整实验构建入口。
 - ABI 不一致时，从 `check.mjs` 重新构建整个工具。禁止手改生成文件或把一个版本的编译结果交给另一版本的 Wasm。

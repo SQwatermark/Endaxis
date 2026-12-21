@@ -1,16 +1,6 @@
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import {
-  createProjectGameDataRepository,
-  createEmptyProject,
-  createEmptyScenario,
-  createTestTrack,
-  placeSkillGroup,
-  firstScenarioEnemy,
-  serializeProjectDocument,
-} from '../compiled/reference.mjs';
 import { scenario } from './scenario.mjs';
-import { compare } from './support.mjs';
 
 const specs = [
   {
@@ -61,7 +51,16 @@ const specs = [
 ];
 
 export const examplesURL = new URL('../examples/Endaxis_Kernel.json', import.meta.url);
-export async function createExamples() {
+export async function createExamples(host) {
+  const {
+    createProjectGameDataRepository,
+    createEmptyProject,
+    createEmptyScenario,
+    createTestTrack,
+    placeSkillGroup,
+    firstScenarioEnemy,
+    serializeProjectDocument,
+  } = host ?? (await import('../compiled/reference.mjs'));
   const operators = specs.flatMap(s =>
     s.party.map(([operatorSlug, weaponSlug]) => ({ operatorSlug, weaponSlug })),
   );
@@ -113,6 +112,7 @@ export function exampleInputs(data = fs.readFileSync(examplesURL, 'utf8')) {
 }
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   try {
+    const { compare } = await import('./support.mjs');
     const data = await createExamples();
     for (const input of exampleInputs(data)) {
       const x = await scenario(input);

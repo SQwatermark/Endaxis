@@ -10,6 +10,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:wasm-battle": "node tools/wasm-battle/aot/build.mjs",
     "preview": "vite preview",
     "download:game-data:sources": "node --experimental-strip-types tools/game-data-compiler/scripts/downloadGameDataSources.ts",
     "rebuild:game-data": "node --experimental-strip-types tools/game-data-compiler/scripts/rebuildGameData.ts",
@@ -37,6 +38,7 @@
     "check:definition-fields": "node --experimental-strip-types tools/editor/generateDefinitionSchemas.ts --check",
     "check:field-capabilities": "node --experimental-strip-types tools/editor/checkFieldCapabilities.ts",
     "test": "vitest run src",
+    "test:wasm-battle": "tsc -p tools/wasm-battle/aot/tsconfig.json && node --test tools/wasm-battle/aot/test/*.mjs && node tools/wasm-battle/aot/check.mjs --edits --variants",
     "test:all": "vitest run && npm run test:editor-schema",
     "test:game-data": "vitest run tools/game-data-compiler",
     "test:tools": "vitest run tools/legacy-timeline tools/performance",
@@ -69,10 +71,14 @@
     "vue-router": "^4.6.3"
   },
   "devDependencies": {
+    "@babel/generator": "7.28.5",
+    "@babel/parser": "7.28.5",
+    "@babel/traverse": "7.28.5",
     "@playwright/test": "1.63.0",
     "@types/node": "^25.0.9",
     "@vitejs/plugin-vue": "^6.0.1",
     "@vue/tsconfig": "^0.8.1",
+    "esbuild": "0.25.12",
     "husky": "^9.1.7",
     "lint-staged": "^16.4.0",
     "prettier": "^3.9.5",
