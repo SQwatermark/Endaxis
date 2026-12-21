@@ -1,0 +1,175 @@
+use super::*;
+
+#[derive(Clone)]
+struct Watch {
+    owner: usize,
+    buff: usize,
+    pc: usize,
+    input: usize,
+    matched: bool,
+}
+#[derive(Clone)]
+struct Applied {
+    handle: usize,
+    target: usize,
+    pc: usize,
+    path: usize,
+}
+#[derive(Default, Clone)]
+pub struct EntityTags {
+    next: usize,
+    applied: Vec<Applied>,
+    observers: Vec<Watch>,
+}
+impl Engine<'_> {
+    pub fn tagged(&self, who: usize, tag: usize) -> bool {
+        if who == ENEMY && self.p.enemy_tags.contains(&tag) {
+            return true;
+        }
+        if let Some(o) = self.w.object(who) {
+            if o.def != 0 && self.p.summons[o.def - 1].tags.contains(&tag) {
+                return true;
+            }
+        }
+        for a in self.w.tags.applied.iter().filter(|a| a.target == who) {
+            let Op::AddTags { ref paths, .. } = self.p.code[a.pc - 1].op else {
+                unreachable!()
+            };
+            if paths[a.path].keys.contains(&tag) {
+                return true;
+            }
+        }
+        self.w.buffs.iter().any(|b| {
+            b.owner == who && !b.dead && b.enabled && self.p.effects[b.def - 1].tags.contains(&tag)
+        })
+    }
+    pub fn observe_tags(
+        &mut self,
+        c: Context,
+        scope: &mut Scope,
+        pc: usize,
+        query: &TagFilter,
+        when: bool,
+        body: usize,
+    ) -> Result {
+        if c.producer <= 0 {
+            return Err(Fault::Unsupported("missing tag listener owner"));
+        }
+        let buff = c.producer as usize;
+        if self
+            .w
+            .tags
+            .observers
+            .iter()
+            .any(|w| w.buff == buff && w.pc == pc)
+        {
+            return Ok(());
+        }
+        let matched = actions::matches(&query.tags, query.mode, |k| self.tagged(c.owner, k));
+        self.w.tags.observers.push(Watch {
+            buff,
+            pc,
+            owner: c.owner,
+            input: c.input,
+            matched,
+        });
+        if matched == when {
+            self.execute(c, scope, body)?;
+        }
+        Ok(())
+    }
+    pub fn stop_observing_tags(&mut self, buff: usize) {
+        self.w.tags.observers.retain(|w| w.buff != buff)
+    }
+    // 只在匹配状态变化时执行。先写入新的匹配结果，回调可以同步添加标签或结束其它订阅。
+    pub fn tags_changed(&mut self, owner: usize) -> Result {
+        if self.w.tags.observers.is_empty() {
+            return Ok(());
+        }
+        let listeners: Vec<_> = self
+            .w
+            .tags
+            .observers
+            .iter()
+            .filter(|w| w.owner == owner)
+            .map(|w| (w.buff, w.pc))
+            .collect();
+        for (id, pc) in listeners {
+            let Op::WatchTags {
+                ref query,
+                when,
+                body,
+            } = self.p.code[pc - 1].op
+            else {
+                unreachable!()
+            };
+            let matched = actions::matches(&query.tags, query.mode, |k| self.tagged(owner, k));
+            let Some(w) = self
+                .w
+                .tags
+                .observers
+                .iter_mut()
+                .find(|w| w.buff == id && w.pc == pc)
+            else {
+                continue;
+            };
+            if matched == w.matched {
+                continue;
+            }
+            w.matched = matched;
+            let input = w.input;
+            if matched == when {
+                self.phase_with_input(id, &[body], Some(input))?
+            }
+        }
+        Ok(())
+    }
+    // 同一个标签可以由多个动作独立持有。重启或结束动作时按登记顺序释放自己的引用。
+    pub fn attach_tags(
+        &mut self,
+        scope: &mut Scope,
+        pc: usize,
+        paths: &[TagPath],
+        targets: Vec<usize>,
+    ) -> Result<bool> {
+        self.release_tags(scope, scope.interval, Some(pc))?;
+        let mut added = false;
+        for target in targets.into_iter().filter(|id| !is_point(*id)) {
+            for path in 0..paths.len() {
+                self.w.tags.next += 1;
+                let handle = self.w.tags.next;
+                scope.tag_actions.push((scope.interval, pc, handle));
+                self.w.tags.applied.push(Applied {
+                    handle,
+                    target,
+                    pc,
+                    path,
+                });
+                self.tags_changed(target)?;
+                added = true;
+            }
+        }
+        Ok(added)
+    }
+    pub fn release_tags(
+        &mut self,
+        s: &mut Scope,
+        interval: usize,
+        where_pc: Option<usize>,
+    ) -> Result {
+        let mut i = 0;
+        while i < s.tag_actions.len() {
+            let (slot, pc, handle) = s.tag_actions[i];
+            if (slot == interval || interval == 0) && where_pc.is_none_or(|here| pc == here) {
+                s.tag_actions.remove(i);
+                if let Some(at) = self.w.tags.applied.iter().position(|a| a.handle == handle) {
+                    let target = self.w.tags.applied.remove(at).target;
+                    self.tags_changed(target)?;
+                }
+            } else {
+                i += 1
+            }
+        }
+        Ok(())
+    }
+}
