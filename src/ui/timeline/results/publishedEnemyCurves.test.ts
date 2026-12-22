@@ -1,9 +1,10 @@
+import { createNodeSimulation } from '../../../application/simulation/nodeSimulation';
 import { expect, it } from 'vitest';
 import { CombatReceiptHistory } from '../../../core/combat/receipt/combatReceiptHistory';
 import { createEmptyScenario } from '../../../core/project/createProject';
 import { firstScenarioEnemy } from '../../../core/project/level';
 import { gameDataRepository } from '../../../data/gameDataRepository';
-import { createScenarioSimulationService } from '../../../application/simulation/createScenarioSimulationService';
+
 import { projectPublishedEnemies } from './publishedEnemyCurves';
 
 it('重排草稿后仍按发布的敌人身份和初值读取曲线，新敌人不回退到首敌', async () => {
@@ -16,7 +17,7 @@ it('重排草稿后仍按发布的敌人身份和初值读取曲线，新敌人�
   scenario.level = { kind: 'multiEnemies', enemies: [first, second] };
   const published = {
     scenario,
-    run: await createScenarioSimulationService(gameDataRepository).simulate(scenario, 1),
+    run: await createNodeSimulation(gameDataRepository).simulate(scenario, 1),
   };
   const draft = structuredClone(scenario);
   if (draft.level.kind !== 'multiEnemies') throw new Error('expected multiple enemies');
@@ -35,7 +36,7 @@ it('重排草稿后仍按发布的敌人身份和初值读取曲线，新敌人�
 it('治疗、清零和其他目标的受击不改变状态摘要的末次命中帧', async () => {
   const scenario = createEmptyScenario('summary', 'summary');
   const { id } = firstScenarioEnemy(scenario);
-  const run = await createScenarioSimulationService(gameDataRepository).simulate(scenario, 4);
+  const run = await createNodeSimulation(gameDataRepository).simulate(scenario, 4);
   const hp = run.enemyVitalsById[id]!.initialHealth;
   const history = new CombatReceiptHistory();
   const summary = () =>

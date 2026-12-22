@@ -20,6 +20,8 @@ export function projectHudSpCosts(entries: readonly CombatReceiptEntry[]): Map<s
     let amount = paid.get(castId) ?? 0;
     for (let previousIndex = index - 1; previousIndex >= 0; previousIndex--) {
       const previous = entries[previousIndex]!;
+      // 预览中会省略无关回执，不能跨过原记录中的间隔合并两笔费用。
+      if (previous.sequence + 1 !== entries[previousIndex + 1]!.sequence) break;
       const change = changes.get(previous.sequence);
       if (
         !change ||

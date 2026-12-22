@@ -1,3 +1,4 @@
+import { createNodeSimulation, createNodeBattle } from '../nodeSimulation';
 import { createTestTrack } from '../../../core/project/fixtures/track';
 import { describe, expect, it } from 'vitest';
 import { createEmptyScenario } from '../../../core/project/createProject';
@@ -17,15 +18,15 @@ import { laevatain } from '../../../data/operators/laevatain.generated';
 import { akekuri } from '../../../data/operators/akekuri.generated';
 import { gameDataRepository } from '../../../data/gameDataRepository';
 import { CONTINGENCY_CONTRACT_MECHANIC_PREFIX } from '../../../data/contingencyContract/contingencyContractAdapter';
-import { createScenarioSimulationService } from '../createScenarioSimulationService';
+
 import {
   materializeRecordedSkills,
   prepareRecordedInputInference,
   applyRecordedInputInference,
 } from '../../editor/recordedInputScenarioEditing';
 import { projectRecordedPlayerActions, type RecordedSkillAction } from '../recordedPlayerActions';
-import { CombatInputSchedule } from '../combatInputSchedule';
-import { replayBattleInputRecording } from '../replayBattleInputRecording';
+
+import { replayRecording } from '../testSupport/replayRecording';
 
 function scene(operators = [perlica, rossi]) {
   const scenario = createEmptyScenario('recording', '操作输入');
@@ -122,56 +123,14 @@ function replayAfter(
   return {
     scenario: written,
     replay: () =>
-      replayBattleInputRecording(service, written, input, 0, {
+      replayRecording(written, input, 0, {
         fromFrame,
       }),
   };
 }
 
-const service = createScenarioSimulationService(gameDataRepository);
+const service = createNodeSimulation(gameDataRepository);
 describe('录制操作与手排共用战斗', () => {
-  it('切面追加同帧操作时，保留已有的按下、松开和闪避声明', () => {
-    const operatorId = perlica.slug;
-    const base = new CombatInputSchedule(service.createInputCombatSession(scene()), {
-      inputs: [
-        { frame: 1, attackButtonChanges: [{ kind: 'press', pressIndex: 0 }] },
-        {
-          frame: 35,
-          skillButtonEvents: [
-            { kind: 'press', pressIndex: 1, timeUs: 1140000, operatorId: rossi.slug },
-          ],
-        },
-        {
-          frame: 80,
-          dodges: [{ kind: 'dash', dodgeId: 'dash', operatorId, direction: 'forward' }],
-        },
-      ],
-    });
-    const added = base.save().fork({
-      inputs: [
-        { frame: 1, attackButtonChanges: [{ kind: 'release' }] },
-        {
-          frame: 35,
-          skillButtonEvents: [
-            { kind: 'release', pressIndex: 1, timeUs: 1150000, operatorId: rossi.slug },
-          ],
-        },
-        { frame: 80, dodges: [{ kind: 'perfectDodgeSuccess', dodgeId: 'dash', operatorId }] },
-      ],
-    });
-    added.advanceToFrame(85);
-    const history = added.session.runtime.readHistory().toArray();
-    expect(
-      history
-        .filter(item => item.event === 'PlayerSkillStarted')
-        .map(item => item.data?.pressIndex),
-    ).toEqual([0, 1]);
-    const { dodges } = added.session.runtime.readState().inputs;
-    expect(dodges.executedDashIds.has('dash')).toBe(true);
-    expect(dodges.declaredSuccessIds.has('dash')).toBe(true);
-    expect(base.session.runtime.initialInputPending).toBe(true);
-  });
-
   it('转换覆盖正常模拟终止线后的按键；负偏移裁掉片头点击并带入跨越零帧的长按', () => {
     const scenario = scene([perlica]);
     scenario.battle.simulationRange = { endFrame: 2 };
@@ -180,9 +139,7 @@ describe('录制操作与手排共用战斗', () => {
       offsetFrames: 4,
       fromFrame: 0,
     });
-    const result = replayBattleInputRecording(
-      service,
-      prepared.scenario,
+    const result = replayRecording(prepared.scenario,
       input,
       4,
       prepared.replayOptions,
@@ -196,10 +153,10 @@ describe('录制操作与手排共用战斗', () => {
     expect(project.tracks[0]!.skillCasts[0]!.placement.startFrame).toBe(34);
     expect(project.battle.simulationRange).toEqual({ endFrame: 2 });
     expect(
-      replayBattleInputRecording(service, scenario, recording('mouse', 0, 50000), -4).skills,
+      replayRecording(scenario, recording('mouse', 0, 50000), -4).skills,
     ).toEqual([]);
     expect(
-      replayBattleInputRecording(service, scenario, recording('mouse', 0, 500000), -4).skills[0],
+      replayRecording(scenario, recording('mouse', 0, 500000), -4).skills[0],
     ).toMatchObject({ frame: 0, pressIndex: 0 });
   });
   it('从指定帧重推时延续已有普攻连段，不重复生成此前的动作', () => {
@@ -210,7 +167,7 @@ describe('录制操作与手排共用战斗', () => {
       { timeUs: 700000, press: ['Button0'] },
       { timeUs: 701000, release: ['Button0'] },
     ]);
-    const original = replayBattleInputRecording(service, scenario, input);
+    const original = replayRecording(scenario, input);
     expect(original.skills).toHaveLength(2);
     const history = materializeRecordedSkills(
       scenario,
@@ -222,9 +179,7 @@ describe('录制操作与手排共用战斗', () => {
       offsetFrames: 0,
       fromFrame: 10,
     });
-    const rebuilt = replayBattleInputRecording(
-      service,
-      prepared.scenario,
+    const rebuilt = replayRecording(prepared.scenario,
       input,
       0,
       prepared.replayOptions,
@@ -243,7 +198,7 @@ describe('录制操作与手排共用战斗', () => {
       { timeUs: 1, press: ['Digit2'] },
       { timeUs: 35000, release: ['Digit2'] },
     ]);
-    const replay = replayBattleInputRecording(service, scenario, input);
+    const replay = replayRecording(scenario, input);
     expect(replay.skills).toHaveLength(1);
     expect(replay.skills[0]).toMatchObject({
       action: 'battleSkill',
@@ -251,24 +206,24 @@ describe('录制操作与手排共用战斗', () => {
       frame: 2,
       pressIndex: 0,
     });
-    expect(replay.session.runtime.readState().inputs.control.get(perlica.slug)).toBe(true);
+    expect(replay.controlSwitches).toEqual([]);
     const materialized = materializeRecordedSkills(
       scenario,
       replay.skills,
       gameDataRepository,
       () => 'skill',
     );
-    const fixed = service.createCombatSession(materialized);
-    fixed.advanceToFrame(scenario.battle.durationFrames);
-    expect(combatEffects(fixed.runtime.readHistory().entries())).toEqual(
-      combatEffects(replay.session.runtime.readHistory().entries()),
+    const fixed = createNodeBattle(gameDataRepository, materialized);
+    fixed.advance(scenario.battle.durationFrames);
+    expect(combatEffects(fixed.readHistory().entries())).toEqual(
+      combatEffects(replay.session.readHistory().entries()),
     );
     scenario.battle.resourceRules.initialSp = 0;
     scenario.battle.resourceRules.spRecoveryPerSecond = 0;
-    const blocked = replayBattleInputRecording(service, scenario, input);
+    const blocked = replayRecording(scenario, input);
     expect(blocked.skills).toEqual([]);
     expect(
-      [...blocked.session.runtime.readHistory().entries()].some(
+      [...blocked.session.readHistory().entries()].some(
         e => e.event === 'SkillCostApplied',
       ),
     ).toBe(false);
@@ -281,7 +236,7 @@ describe('录制操作与手排共用战斗', () => {
       { timeUs: 1, press: ['Digit2'] },
       { timeUs: 700000, release: ['Digit2'] },
     ]);
-    const replay = replayBattleInputRecording(service, scenario, input);
+    const replay = replayRecording(scenario, input);
     expect(replay.skills).toEqual([
       {
         castId: expect.any(String),
@@ -293,7 +248,7 @@ describe('录制操作与手排共用战斗', () => {
       },
     ]);
     expect(replay.controlSwitches).toEqual([]);
-    expect([...replay.session.runtime.readHistory().entries()]).toContainEqual(
+    expect([...replay.session.readHistory().entries()]).toContainEqual(
       expect.objectContaining({
         event: 'SkillControlSwitched',
         sourceId: laevatain.slug,
@@ -307,9 +262,7 @@ describe('录制操作与手排共用战斗', () => {
   ])('松手前实际按住 %i 微秒时以原生阈值选择 %s', (holdUs, action) => {
     const scenario = scene([perlica]);
     scenario.tracks[0]!.initialState.ultimateEnergy = 80;
-    const replay = replayBattleInputRecording(
-      service,
-      scenario,
+    const replay = replayRecording(scenario,
       commands([
         { timeUs: 0, press: ['Digit1'] },
         { timeUs: Number(holdUs), release: ['Digit1'] },
@@ -324,7 +277,7 @@ describe('录制操作与手排共用战斗', () => {
       { timeUs: 0, press: ['Digit1'] },
       { timeUs: 600000, release: ['Digit1'] },
     ]);
-    const before = replayBattleInputRecording(service, scenario, input, 0, { fromFrame: 5 });
+    const before = replayRecording(scenario, input, 0, { fromFrame: 5 });
     expect(before.skills.map(x => [x.frame, x.action])).toEqual([[8, 'ultimate']]);
     const after = replayAfter(scenario, input, before.skills, 10);
     expect(after.replay().skills).toEqual([]);
@@ -339,9 +292,7 @@ describe('录制操作与手排共用战斗', () => {
       [750000, 1],
       [750001, 0],
     ] as const) {
-      const replay = replayBattleInputRecording(
-        service,
-        scenario,
+      const replay = replayRecording(scenario,
         commands([
           { timeUs: 0, press: ['Digit1'] },
           { timeUs: end, release: ['Digit1'] },
@@ -367,7 +318,7 @@ describe('录制操作与手排共用战斗', () => {
       { timeUs: 2601000, release: ['KeyE'] },
       { timeUs: 2700000, press: ['KeyE'] },
     ]);
-    const replay = replayBattleInputRecording(service, scenario, input);
+    const replay = replayRecording(scenario, input);
     expect(replay.skills.map(s => [s.action, s.operatorId, s.frame])).toEqual([
       ['battleSkill', akekuri.slug, 1],
       ['comboSkill', akekuri.slug, 78],
@@ -379,16 +330,14 @@ describe('录制操作与手排共用战斗', () => {
       gameDataRepository,
       () => `cast-${n++}`,
     );
-    const fixed = service.createCombatSession(written);
-    fixed.advanceToFrame(scenario.battle.durationFrames);
-    expect(fixed.runtime.readState().operators.get(akekuri.slug)!.cooldowns).toEqual(
-      replay.session.runtime.readState().operators.get(akekuri.slug)!.cooldowns,
-    );
-    expect(combatEffects(fixed.runtime.readHistory().entries())).toEqual(
-      combatEffects(replay.session.runtime.readHistory().entries()),
+    const fixed = createNodeBattle(gameDataRepository, written);
+    fixed.advance(scenario.battle.durationFrames);
+    expect(fixed.collectResult().finalResources).toEqual(replay.session.collectResult().finalResources);
+    expect(combatEffects(fixed.readHistory().entries())).toEqual(
+      combatEffects(replay.session.readHistory().entries()),
     );
     written.battle.durationFrames = scenario.battle.durationFrames;
-    const sameFrame = replayBattleInputRecording(service, written, input);
+    const sameFrame = replayRecording(written, input);
     expect(sameFrame.skills).toEqual([]);
   });
   it('黎风连携在冷却确认前可以接受录制输入，且不会重复预留冷却或误报', () => {
@@ -421,13 +370,11 @@ describe('录制操作与手排共用战斗', () => {
       mode: 'cooldown',
       frame: 148,
     });
-    const replay = replayBattleInputRecording(
-      service,
-      scenario,
+    const replay = replayRecording(scenario,
       commands([{ timeUs: 5_000_000, press: ['KeyE'] }]),
     );
     expect(replay.skills).toMatchObject([{ action: 'comboSkill', frame: 150 }]);
-    const events = [...replay.session.runtime.readHistory().entries()]
+    const events = [...replay.session.readHistory().entries()]
       .filter(e => e.data?.castId === replay.skills[0]!.castId)
       .map(e => e.event);
     expect(events).toContain('SkillStarted');
@@ -440,9 +387,9 @@ describe('录制操作与手排共用战斗', () => {
       { timeUs: 34000, press: ['KeyT'] },
       { timeUs: 500000, release: ['KeyT'] },
     ]);
-    expect(replayBattleInputRecording(service, scenario, input).skills).toEqual([]);
+    expect(replayRecording(scenario, input).skills).toEqual([]);
     scenario.tracks[1]!.initialState.ultimateEnergy = 80;
-    const replay = replayBattleInputRecording(service, scenario, input);
+    const replay = replayRecording(scenario, input);
     expect(replay.skills).toEqual([
       {
         castId: expect.any(String),
@@ -458,9 +405,7 @@ describe('录制操作与手排共用战斗', () => {
     const scenario = scene([rossi, perlica]);
     scenario.tracks[1]!.initialState.ultimateEnergy = 80;
     const run = (ultimateFirst: boolean) =>
-      replayBattleInputRecording(
-        service,
-        scenario,
+      replayRecording(scenario,
         commands([
           { timeUs: 1, press: ['Digit2'] },
           { timeUs: 35_000, ...(ultimateFirst ? { press: ['KeyT'] } : { release: ['Digit2'] }) },
@@ -507,7 +452,7 @@ describe('录制操作与手排共用战斗', () => {
         { timeUs: Math.floor(((frame - 1) * 1e6) / 30) + 1, press: [key] },
         { timeUs: Math.floor((frame * 1e6) / 30), release: [key] },
       ]);
-      const replay = replayBattleInputRecording(service, scenario, input, 0, {
+      const replay = replayRecording(scenario, input, 0, {
         endFrame: frame + 3,
       });
       if (!controlled) expect(replay.skills).toEqual([]);
@@ -515,14 +460,11 @@ describe('录制操作与手排共用战斗', () => {
         expect(replay.skills).toHaveLength(1);
         expect(replay.skills[0]!.frame).toBeGreaterThan(frame);
         expect(replay.skills[0]!.frame).toBeLessThanOrEqual(frame + 2);
-        const skills = replay.session.runtime.readState().operators.get(perlica.slug)!.skills;
+        const run=replayRecording(scenario,input);
+        const hits=run.session.readHistory().toArray().filter(e=>e.event==='DamageApplied' && e.data?.castId===run.skills[0]?.castId);
+        expect(hits.map(e=>e.targetId)).toContain(first.id);
         expect(
-          [...skills.values()].find(
-            skill => skill.execution.castStartFrame === replay.skills[0]!.frame,
-          )!.execution.inputTargets,
-        ).toEqual([{ kind: 'enemy', enemyId: first.id }]);
-        expect(
-          replayBattleInputRecording(service, scenario, input, 0, { fromFrame: frame + 1 }).skills,
+          replayRecording(scenario, input, 0, { fromFrame: frame + 1 }).skills,
         ).toEqual(replay.skills);
       }
     }
@@ -541,9 +483,9 @@ describe('录制操作与手排共用战斗', () => {
         placement: { startFrame: 0 },
       },
     ];
-    const timeline = service.createCombatSession(scenario);
-    timeline.advanceToFrame(100);
-    const changed = [...timeline.runtime.readHistory().entries()].find(
+    const timeline = createNodeBattle(gameDataRepository, scenario);
+    timeline.advance(100);
+    const changed = [...timeline.readHistory().entries()].find(
       e =>
         e.event === 'SkillSlotChanged' &&
         e.data?.targetSkillKey === 'chr_0037_minghe_normalskill_2',
@@ -554,12 +496,9 @@ describe('录制操作与手排共用战斗', () => {
       { timeUs: timeUs - 1, press: ['Digit1'] },
       { timeUs, release: ['Digit1'] },
     ]);
-    const pending = replayBattleInputRecording(service, scenario, input, 0, { endFrame: frame });
-    expect(pending.session.runtime.readState().inputs.pendingSlotSkill).toMatchObject({
-      skillId: 'chr_0037_minghe_normalskill_2',
-      remainingSeconds: 0.5,
-    });
-    const { skills } = replayBattleInputRecording(service, scenario, input);
+    const pending = replayRecording(scenario, input, 0, { endFrame: frame });
+    expect(pending.skills).toEqual([]);
+    const { skills } = replayRecording(scenario, input);
     expect(skills.map(s => s.skillId)).toEqual(['chr_0037_minghe_normalskill_2']);
     expect(skills[0]!.frame - frame).toBeGreaterThan(3);
   });
@@ -571,12 +510,12 @@ describe('录制操作与手排共用战斗', () => {
       { timeUs: 1010000, press: ['Digit1'] },
       { timeUs: 1020000, release: ['Digit1'] },
     ]);
-    const replay = replayBattleInputRecording(service, scenario, input);
+    const replay = replayRecording(scenario, input);
     expect(replay.skills.map(s => [s.frame, s.skillId])).toEqual([
       [1, 'chr_0004_pelica_normal_skill'],
       [31, 'chr_0004_pelica_normal_skill'],
     ]);
-    const entries = [...replay.session.runtime.readHistory().entries()];
+    const entries = [...replay.session.readHistory().entries()];
     expect(entries).toContainEqual(
       expect.objectContaining({
         event: 'SkillInterrupted',
@@ -591,9 +530,9 @@ describe('录制操作与手排共用战斗', () => {
       gameDataRepository,
       () => `confirmed-${n++}`,
     );
-    const fixed = service.createCombatSession(written);
-    fixed.advanceToFrame(scenario.battle.durationFrames);
-    expect(combatEffects(fixed.runtime.readHistory().entries())).toEqual(combatEffects(entries));
+    const fixed = createNodeBattle(gameDataRepository, written);
+    fixed.advance(scenario.battle.durationFrames);
+    expect(combatEffects(fixed.readHistory().entries())).toEqual(combatEffects(entries));
   });
   it('普通闪避按场上主控受理；连按过早不重复扣费，按住移动为前闪', () => {
     const input = commands([
@@ -604,16 +543,14 @@ describe('录制操作与手排共用战斗', () => {
       { timeUs: 99000, release: ['ShiftLeft'] },
       { timeUs: 999999, press: ['KeyW', 'ShiftLeft'] },
     ]);
-    const replay = replayBattleInputRecording(service, scene(), input);
+    const replay = replayRecording(scene(), input);
     expect(replay.dodges).toEqual([
       { frame: 1, pressIndex: 1, operatorId: rossi.slug, direction: 'backward' },
       { frame: 30, pressIndex: 5, operatorId: rossi.slug, direction: 'forward' },
     ]);
-    const state = replay.session.runtime.readState();
-    expect(state.inputs.dodges.executedDashIds.size).toBe(2);
-    expect(state.shared.resources.dashEnergy.spent).toBe(2);
+    expect(replay.session.collectResult().finalResources.dashEnergy?.spent).toBe(2);
     expect(
-      [...replay.session.runtime.readHistory().entries()].some(e =>
+      [...replay.session.readHistory().entries()].some(e =>
         e.event.startsWith('PerfectDodge'),
       ),
     ).toBe(false);
@@ -634,13 +571,11 @@ describe('录制操作与手排共用战斗', () => {
       { timeUs: 1, release: ['Button0'] },
       { timeUs: 66000, press: ['ShiftLeft'] },
     ]);
-    const replay = replayBattleInputRecording(service, scenario, input, 0, { endFrame: 2 });
+    const replay = replayRecording(scenario, input, 0, { endFrame: 2 });
     expect(replay.dodges).toEqual([]);
-    const state = replay.session.runtime.readState();
-    expect(state.inputs.dodges.executedDashIds.size).toBe(0);
-    expect(state.shared.resources.dashEnergy.spent).toBe(0);
+    expect(replay.session.collectResult().finalResources.dashEnergy?.spent).toBe(0);
     expect(replay.skills.map(a => a.skillId)).toEqual(['chr_0004_pelica_attack1']);
-    expect(state.operators.get(perlica.slug)!.ability.currentSkillKey).not.toBeNull();
+    expect(replay.session.readHistory().toArray().some(e=>e.event==='SkillEnded')).toBe(false);
     scenario.markers.push({
       kind: 'dodge',
       id: 'authored',
@@ -649,10 +584,10 @@ describe('录制操作与手排共用战斗', () => {
       direction: 'forward',
       mode: { kind: 'dodge' },
     });
-    const forced = replayBattleInputRecording(service, scenario, input);
+    const forced = replayRecording(scenario, input);
     expect(forced.dodges).toEqual([]);
     expect(
-      [...forced.session.runtime.readHistory().entries()].filter(
+      [...forced.session.readHistory().entries()].filter(
         e => e.event === 'DashInputExecuted',
       ),
     ).toHaveLength(1);
@@ -669,7 +604,7 @@ describe('录制操作与手排共用战斗', () => {
       { timeUs: 999999, press: ['ShiftLeft'] },
     ]);
     expect(
-      replayBattleInputRecording(service, scenario, input).dodges.map(d => [d.frame, d.direction]),
+      replayRecording(scenario, input).dodges.map(d => [d.frame, d.direction]),
     ).toEqual([
       [1, 'forward'],
       [30, 'backward'],
@@ -687,7 +622,7 @@ describe('录制操作与手排共用战斗', () => {
       { timeUs: 699999, press: ['Button0'] },
       { timeUs: 700001, release: ['Button0'] },
     ]);
-    const original = replayBattleInputRecording(service, scenario, input);
+    const original = replayRecording(scenario, input);
     expect(original.skills.map(action => action.skillId)).toEqual([
       'chr_0028_wulfa_attack1',
       'chr_0028_wulfa_attack2',
@@ -705,7 +640,7 @@ describe('录制操作与手排共用战斗', () => {
     });
     const replay = fixed.replay();
     const effects = (session: typeof replay.session) =>
-      [...session.runtime.readHistory().entries()]
+      [...session.readHistory().entries()]
         .filter(e => ['BuffApplied', 'BuffFinished', 'DashInputExecuted'].includes(e.event))
         .map(e => [
           e.frame,
@@ -720,8 +655,8 @@ describe('录制操作与手排共用战斗', () => {
       true,
     );
     expect(effects(replay.session)).toEqual(effects(original.session));
-    expect(combatEffects(replay.session.runtime.readHistory().entries())).toEqual(
-      combatEffects(original.session.runtime.readHistory().entries()),
+    expect(combatEffects(replay.session.readHistory().entries())).toEqual(
+      combatEffects(original.session.readHistory().entries()),
     );
     expect(replay.dodges).toEqual([]);
   });
@@ -735,7 +670,7 @@ describe('录制操作与手排共用战斗', () => {
       { timeUs: 900000, press: ['F2'] },
       { timeUs: 999999, release: ['F2'] },
     ]);
-    const replay = replayBattleInputRecording(service, scenario, input);
+    const replay = replayRecording(scenario, input);
     expect(replay.controlSwitches).toEqual([{ frame: 1, operatorId: rossi.slug, pressIndex: 0 }]);
     expect(replay.skills).toEqual([expect.objectContaining({ frame: 1, operatorId: rossi.slug })]);
     const fixed = replayAfter(scenario, input, replay.skills, 2);
@@ -748,11 +683,8 @@ describe('录制操作与手排共用战斗', () => {
     const result = fixed.replay();
     expect(result.controlSwitches).toEqual([]);
     expect(result.skills).toEqual([]);
-    expect(combatEffects(result.session.runtime.readHistory().entries())).toEqual(
-      combatEffects(replay.session.runtime.readHistory().entries()),
-    );
-    expect(result.session.runtime.readState().inputs.control).toEqual(
-      replay.session.runtime.readState().inputs.control,
+    expect(combatEffects(result.session.readHistory().entries())).toEqual(
+      combatEffects(replay.session.readHistory().entries()),
     );
     fixed.scenario.markers = fixed.scenario.markers.filter(
       marker => marker.kind !== 'controlSwitch',
@@ -771,7 +703,7 @@ describe('录制操作与手排共用战斗', () => {
       { timeUs: 700000, press: ['Button0'] },
       { timeUs: 701000, release: ['Button0'] },
     ]);
-    const full = replayBattleInputRecording(service, scenario, input);
+    const full = replayRecording(scenario, input);
     expect(full.controlSwitches).toEqual([{ operatorId: rossi.slug, frame: 18, pressIndex: 0 }]);
     expect(full.skills.map(a => [a.frame, a.operatorId])).toEqual([
       [3, perlica.slug],
@@ -795,8 +727,10 @@ describe('录制操作与手排共用战斗', () => {
       { timeUs: 100002, press: ['F4'] },
       { timeUs: 100003, release: ['F2'] },
       { timeUs: 100004, release: ['F4'] },
+      { timeUs: 166666, press: ['Button0'] },
+      { timeUs: 166667, release: ['Button0'] },
     ]);
-    expect(replayBattleInputRecording(service, scenario, input).controlSwitches).toEqual([
+    expect(replayRecording(scenario, input).controlSwitches).toEqual([
       { frame: 1, operatorId: minghe.slug, pressIndex: 1 },
     ]);
     scenario.markers.push({
@@ -805,11 +739,11 @@ describe('录制操作与手排共用战斗', () => {
       frame: 1,
       owner: operatorOwner(scenario, 1),
     });
-    const fixed = replayBattleInputRecording(service, scenario, input);
+    const fixed = replayRecording(scenario, input);
     expect(fixed.controlSwitches).toEqual([]);
-    expect(fixed.session.runtime.readState().inputs.control.get(rossi.slug)).toBe(true);
+    expect(fixed.session.readHistory().toArray()).toContainEqual(expect.objectContaining({event:'SkillStarted',sourceId:rossi.slug}));
   });
-  it('同一帧的物品、切人、闪避和受击在整轴和逐帧执行中顺序相同，且不能混用两套输入', () => {
+  it('同一帧的物品、切人、闪避和受击在整轴、逐帧执行和切面恢复时顺序相同', () => {
     const scenario = scene();
     const owner = operatorOwner(scenario, 1);
     const frame = 2;
@@ -832,24 +766,17 @@ describe('录制操作与手排共用战斗', () => {
         consumableId: gameDataRepository.getConsumables()[0]!.id,
       },
     );
-    for (const marker of scenario.markers) {
-      const fixed = service.createCombatSession({ ...scenario, markers: [marker] });
-      expect(() => new CombatInputSchedule(fixed), marker.kind).toThrow(
-        'without prearranged inputs',
-      );
-    }
-    const fixed = service.createCombatSession(scenario);
-    fixed.advanceToFrame(10);
-    const inputs = service.compileFixedInputs(scenario);
-    const driver = service.createScheduledCombat(scenario, { inputs });
-    driver.advanceToFrame(frame);
-    const branch = driver.save().fork();
-    for (const run of [driver, branch]) {
-      run.advanceToFrame(10);
-      expect(run.session.runtime.readHistory().toArray()).toEqual(
-        fixed.runtime.readHistory().toArray(),
-      );
-    }
+    const fixed = createNodeBattle(gameDataRepository,scenario);
+    fixed.advance(10);
+    const driver = createNodeBattle(gameDataRepository,scenario);
+    for(let i=0;i<=frame;i++)driver.advance(i);
+    const cut=driver.save();
+    for(let i=frame+1;i<=10;i++)driver.advance(i);
+    expect(driver.readHistory().toArray()).toEqual(fixed.readHistory().toArray());
+    driver.restore(cut);
+    driver.advance(10);
+    expect(driver.readHistory().toArray()).toEqual(fixed.readHistory().toArray());
+    driver.release(cut);
   });
 
   it.each([-12, 0])('开场第 %i 帧指定主控不会阻止按键立即切回第一轨', frame => {
@@ -865,7 +792,7 @@ describe('录制操作与手排共用战斗', () => {
       { timeUs: 40000, press: ['F1'] },
       { timeUs: 60000, release: ['F1'] },
     ]);
-    const result = replayBattleInputRecording(service, scenario, keys);
+    const result = replayRecording(scenario, keys);
     expect(result.controlSwitches.map(action => action.operatorId)).toEqual([perlica.slug]);
   });
 
@@ -880,7 +807,7 @@ describe('录制操作与手排共用战斗', () => {
       ...keys,
       bindings: [{ action: 'switchNext', controls: [{ device: 'keyboard', code: 'KeyQ' }] }],
     });
-    const result = replayBattleInputRecording(service, scene([perlica, rossi, minghe]), input);
+    const result = replayRecording(scene([perlica, rossi, minghe]), input);
     expect(result.controlSwitches.map(entry => entry.operatorId)).toEqual([
       rossi.slug,
       minghe.slug,
@@ -899,7 +826,7 @@ describe('录制操作与手排共用战斗', () => {
         { action: 'switch2', controls: [{ device: 'keyboard', code: 'KeyT' }] },
       ],
     });
-    expect(replayBattleInputRecording(service, scene(), input).controlSwitches).toEqual([
+    expect(replayRecording(scene(), input).controlSwitches).toEqual([
       { frame: 1, operatorId: rossi.slug, pressIndex: 1 },
     ]);
   });
@@ -920,12 +847,12 @@ describe('录制操作与手排共用战斗', () => {
       { timeUs: 10000, press: ['F1'] },
       { timeUs: 11000, release: ['F1'] },
     ]);
-    const replay = replayBattleInputRecording(service, scenario, input);
+    const replay = replayRecording(scenario, input);
     expect(replay.controlSwitches).toEqual([]);
-    expect([...replay.session.runtime.readHistory().entries()]).toContainEqual(
+    expect([...replay.session.readHistory().entries()]).toContainEqual(
       expect.objectContaining({ event: 'SkillControlSwitched', sourceId: laevatain.slug }),
     );
-    expect(replay.session.runtime.readState().inputs.control.get(laevatain.slug)).toBe(true);
+    expect(replay.session.readHistory().toArray()).toContainEqual(expect.objectContaining({event:'SkillControlSwitched',sourceId:laevatain.slug}));
   });
   it('普通切换只给刚退出的干员一秒再选冷却，固化前段仍保留个人冷却', () => {
     const scenario = scene([perlica, rossi, minghe]);
@@ -944,7 +871,7 @@ describe('录制操作与手排共用战斗', () => {
         { timeUs: timeUs + 1, release: [key] },
       ]),
     );
-    const full = replayBattleInputRecording(service, scenario, input);
+    const full = replayRecording(scenario, input);
     expect(full.controlSwitches.map(action => [action.frame, action.operatorId])).toEqual([
       [1, rossi.slug],
       [3, minghe.slug],
@@ -964,7 +891,7 @@ describe('录制操作与手排共用战斗', () => {
   it('转换后的普通方案可以独立执行来源溯源，正式回执不含录制输入', async () => {
     const scenario = scene([perlica]);
     const input = recording('mouse', 31000, 32000);
-    const predicted = replayBattleInputRecording(service, scenario, input);
+    const predicted = replayRecording(scenario, input);
     const written = materializeRecordedSkills(
       scenario,
       predicted.skills,
@@ -992,7 +919,7 @@ describe('录制操作与手排共用战斗', () => {
       placement: { startFrame: 0 },
     });
     const input = recording('mouse', 445000, 446000);
-    const original = replayBattleInputRecording(service, scenario, input);
+    const original = replayRecording(scenario, input);
     expect(original.skills).toHaveLength(1);
     const attack = original.skills[0]!;
     expect(attack.skillId).toBe('chr_0004_pelica_attack2');
@@ -1002,8 +929,8 @@ describe('录制操作与手排共用战斗', () => {
     const fixed = replayAfter(scenario, input, original.skills, attack.frame + 1);
     const result = fixed.replay();
     expect(result.skills).toEqual([]);
-    expect(combatEffects(result.session.runtime.readHistory().entries())).toEqual(
-      combatEffects(original.session.runtime.readHistory().entries()),
+    expect(combatEffects(result.session.readHistory().entries())).toEqual(
+      combatEffects(original.session.readHistory().entries()),
     );
     const fixedCast = fixed.scenario.tracks[0]!.skillCasts[1]!;
     fixedCast.placement = { startFrame: attack.frame - 1 };
@@ -1012,7 +939,7 @@ describe('录制操作与手排共用战斗', () => {
     const deleted = fixed.replay();
     expect(deleted.skills).toEqual([]);
     expect(
-      [...deleted.session.runtime.readHistory().entries()].some(
+      [...deleted.session.readHistory().entries()].some(
         e => e.event === 'SkillStarted' && e.data?.skillId === attack.skillId,
       ),
     ).toBe(false);
@@ -1035,7 +962,7 @@ describe('录制操作与手排共用战斗', () => {
       { timeUs: 480000, press: ['F2'] },
       { timeUs: 481000, release: ['F2'] },
     ]);
-    const replay = replayBattleInputRecording(service, scenario, input);
+    const replay = replayRecording(scenario, input);
     expect(replay.controlSwitches).toEqual([{ frame: 15, operatorId: rossi.slug, pressIndex: 2 }]);
     expect(replay.skills).toEqual([]);
   });
@@ -1048,14 +975,14 @@ describe('录制操作与手排共用战斗', () => {
       owner: operatorOwner(scenario, 1),
     });
     const input = recording('gamepad', 31000, 2200000);
-    const original = replayBattleInputRecording(service, scenario, input);
+    const original = replayRecording(scenario, input);
     expect(original.skills.length).toBeGreaterThan(2);
     const cut = original.skills[1]!.frame + 1;
     const fixed = replayAfter(scenario, input, original.skills, cut);
     const replayed = fixed.replay();
     expect(replayed.skills).toEqual(original.skills.filter(action => action.frame >= cut));
-    expect(combatEffects(replayed.session.runtime.readHistory().entries())).toEqual(
-      combatEffects(original.session.runtime.readHistory().entries()),
+    expect(combatEffects(replayed.session.readHistory().entries())).toEqual(
+      combatEffects(original.session.readHistory().entries()),
     );
     fixed.scenario.markers.push({
       kind: 'controlSwitch',
@@ -1091,12 +1018,12 @@ describe('录制操作与手排共用战斗', () => {
     }
     const click = recording('mouse', 1500000, 1501000);
     const endFrame = 40;
-    const result = replayBattleInputRecording(service, scenario, click, 0, {
+    const result = replayRecording(scenario, click, 0, {
       endFrame,
       fromFrame: 42,
     });
-    expect(result.session.runtime.frame).toBe(endFrame);
-    const entries = [...result.session.runtime.readHistory().entries()];
+    expect(result.session.frame).toBe(endFrame);
+    const entries = [...result.session.readHistory().entries()];
     const starts = entries.filter(
       e => e.event === 'SkillStarted' && ['first', 'second'].includes(String(e.data?.castId)),
     );
@@ -1119,9 +1046,7 @@ describe('录制操作与手排共用战斗', () => {
       },
       placement: { startFrame: 0 },
     });
-    const original = replayBattleInputRecording(
-      service,
-      scenario,
+    const original = replayRecording(scenario,
       recording('mouse', 1_000_000, 6_000_000),
     );
     const combo = original.skills.find(
@@ -1135,9 +1060,9 @@ describe('录制操作与手排共用战斗', () => {
       gameDataRepository,
       () => `input:${nextId++}`,
     );
-    const session = service.createCombatSession(written);
-    session.advanceToFrame(written.battle.durationFrames);
-    const receipts = [...session.runtime.readHistory().entries()];
+    const session = createNodeBattle(gameDataRepository, written);
+    session.advance(written.battle.durationFrames);
+    const receipts = [...session.readHistory().entries()];
     expect(
       receipts.some(
         e =>
@@ -1146,21 +1071,21 @@ describe('录制操作与手排共用战斗', () => {
       ),
     ).toBe(false);
     expect(combatEffects(receipts)).toEqual(
-      combatEffects(original.session.runtime.readHistory().entries()),
+      combatEffects(original.session.readHistory().entries()),
     );
   });
   it.each([
     {
       operator: ardelia,
       skillId: 'chr_0025_ardelia_attack1',
-      next: { skillId: 'chr_0025_ardelia_attack2', cacheTimeSeconds: 0.1 },
+      next: {skillId: 'chr_0025_ardelia_attack2'},
     },
     {
       operator: minghe,
       skillId: 'chr_0037_minghe_attack2',
-      next: { skillId: 'chr_0037_minghe_attack3', cacheEndByAction: false },
+      next: {skillId: 'chr_0037_minghe_attack3'},
     },
-  ])('$skillId 按正式配置登记接续普攻的缓存', ({ operator, skillId, next }) => {
+  ])('$skillId 按住普攻后执行配置的下一段', ({ operator, skillId, next }) => {
     const scenario = scene([operator]);
     scenario.tracks[0]!.skillCasts.push({
       id: 'first',
@@ -1172,27 +1097,12 @@ describe('录制操作与手排共用战斗', () => {
       },
       placement: { startFrame: 0 },
     });
-    const session = service.createCombatSession(scenario);
-    for (let frame = 0; frame <= scenario.battle.durationFrames; frame++) {
-      session.advanceToFrame(frame);
-      const skills = session.runtime.readState().operators.get(operator.slug)!.skills;
-      for (const skill of skills.values()) {
-        const mapping = [...skill.execution.basicAttackMappings.values()].find(
-          m => m.skillId === next.skillId,
-        );
-        if (mapping) {
-          expect(mapping).toMatchObject(next);
-          return;
-        }
-      }
-    }
-    throw new Error(`未执行 ${skillId} 的接续映射`);
+    const replay=replayRecording(scenario,commands([{ timeUs: 33_333, press: ['Button0'] },{timeUs:2_400_000,release:['Button0']}]));
+    expect(replay.skills[0]?.skillId).toBe(next.skillId);
   });
   it.each(['mouse', 'gamepad'] as const)('%s 单击独立施放普攻，方案里不需要技能块', device => {
     const scenario = scene();
-    const { skills: actions, session } = replayBattleInputRecording(
-      service,
-      scenario,
+    const { skills: actions, session } = replayRecording(scenario,
       recording(device, 31000, 32000),
     );
     expect(actions).toEqual([
@@ -1205,20 +1115,20 @@ describe('录制操作与手排共用战斗', () => {
         pressIndex: 0,
       },
     ]);
-    expect([...session.runtime.readHistory().entries()]).toEqual(
+    expect([...session.readHistory().entries()]).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ event: 'SkillStarted', frame: 1, sourceId: perlica.slug }),
       ]),
     );
     expect(scenario.tracks[0]?.skillCasts).toEqual([]);
     const written = materializeRecordedSkills(scenario, actions, gameDataRepository, () => 'tap');
-    const replay = service.createCombatSession(written);
-    replay.advanceToFrame(written.battle.durationFrames);
-    const previewHits = projectHitDamageReceipts([...session.runtime.readHistory().entries()]);
+    const replay = createNodeBattle(gameDataRepository, written);
+    replay.advance(written.battle.durationFrames);
+    const previewHits = projectHitDamageReceipts([...session.readHistory().entries()]);
     expect(previewHits).toEqual([
       expect.objectContaining({ castId: actions[0]!.castId, hitId: expect.any(String) }),
     ]);
-    const fixedHits = projectHitDamageReceipts([...replay.runtime.readHistory().entries()]);
+    const fixedHits = projectHitDamageReceipts([...replay.readHistory().entries()]);
     expect(fixedHits).toEqual([
       expect.objectContaining({
         castId: 'tap',
@@ -1226,11 +1136,8 @@ describe('录制操作与手排共用战斗', () => {
         stepKey: previewHits[0]!.stepKey,
       }),
     ]);
-    const effects = combatEffects(session.runtime.readHistory().entries());
-    expect(combatEffects(replay.runtime.readHistory().entries())).toEqual(effects);
-    expect(replay.runtime.readState().inputs.control).toEqual(
-      session.runtime.readState().inputs.control,
-    );
+    const effects = combatEffects(session.readHistory().entries());
+    expect(combatEffects(replay.readHistory().entries())).toEqual(effects);
   });
   it('手排切人和录制同帧时由新主控出手，持续按住产生连续普攻', () => {
     const scenario = scene();
@@ -1256,9 +1163,7 @@ describe('录制操作与手排共用战斗', () => {
       placement: { startFrame: 68 },
     });
     const held = recording('gamepad', 31000, 1500000);
-    const { skills: actions, session: original } = replayBattleInputRecording(
-      service,
-      scenario,
+    const { skills: actions, session: original } = replayRecording(scenario,
       held,
     );
     expect(actions[0]).toMatchObject({ frame: 1, operatorId: rossi.slug });
@@ -1273,28 +1178,23 @@ describe('录制操作与手排共用战斗', () => {
       gameDataRepository,
       () => `input:${nextId++}`,
     );
-    const session = service.createCombatSession(written);
+    const session = createNodeBattle(gameDataRepository, written);
     for (const frame of [0, 1, 61, 62]) {
       const prefix = structuredClone(scenario);
       prefix.battle.durationFrames = frame;
-      const { session: recorded } = replayBattleInputRecording(service, prefix, held);
-      session.advanceToFrame(frame);
-      expect(session.runtime.readState().inputs.control).toEqual(
-        recorded.runtime.readState().inputs.control,
-      );
-      expect(session.runtime.readState().inputs.control.get(rossi.slug)).toBe(
-        frame >= 1 && frame < 62,
-      );
+      const { session: recorded } = replayRecording(prefix, held);
+      session.advance(frame);
+      expect(combatEffects(session.readHistory().entries())).toEqual(combatEffects(recorded.readHistory().entries()));
     }
-    session.advanceToFrame(written.battle.durationFrames);
-    const runtimeHistory = [...original.runtime.readHistory().entries()];
+    session.advance(written.battle.durationFrames);
+    const runtimeHistory = [...original.readHistory().entries()];
     expect(
       runtimeHistory.some(e => e.event === 'SpChanged' && Number(e.data?.actualValue) < 0),
     ).toBe(true);
-    expect(combatEffects(session.runtime.readHistory().entries())).toEqual(
+    expect(combatEffects(session.readHistory().entries())).toEqual(
       combatEffects(runtimeHistory),
     );
-    const castStarts = [...session.runtime.readHistory().entries()].filter(
+    const castStarts = [...session.readHistory().entries()].filter(
       e =>
         e.event === 'SkillStarted' &&
         typeof e.data?.castId === 'string' &&

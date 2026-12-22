@@ -1,13 +1,12 @@
 import { isDeepStrictEqual, inspect } from 'node:util';
 import type { GameDataRepository } from '../../src/core/game-data/gameDataRepository';
 import type { EndaxisProjectDocument } from '../../src/core/project/schema';
-import { createEditorSimulationService } from '../../src/application/simulation/editorSimulationService';
-import { createScenarioSimulationService } from '../../src/application/simulation/createScenarioSimulationService';
+import { createNodeSimulation } from '../../src/application/simulation/nodeSimulation';
 import {
   previewEndFrame,
   sameScenarioSimulationInputs,
 } from '../../src/application/simulation/scenarioSimulationInputs';
-import type { ScenarioSimulationRun } from '../../src/application/simulation/scenarioSimulationService';
+import type { ScenarioSimulationRun } from '../../src/application/simulation/editorSimulation';
 import {
   applyEdit,
   openTimeline,
@@ -92,7 +91,7 @@ export async function checkTimelineEdits(
   const session = openTimeline(project);
   // 仅控制保存切面的墙钟判据，游戏时钟、输入和取样全部由正式服务推进。
   let clock = 0;
-  const editor = createEditorSimulationService(repository, () => (clock += 30));
+  const editor = createNodeSimulation(repository, () => (clock += 30));
   const counts = { full: 0, resumed: 0, reused: 0 };
   let resumedFromFrame: number | null = null;
   const unsubscribe = editor.subscribePerformance(sample => {
@@ -118,7 +117,7 @@ export async function checkTimelineEdits(
       resumedFromFrame = null;
       let expected: ScenarioSimulationRun;
       try {
-        expected = await createScenarioSimulationService(repository).simulate(
+        expected = await createNodeSimulation(repository).simulate(
           structuredClone(scenario),
           end,
         );

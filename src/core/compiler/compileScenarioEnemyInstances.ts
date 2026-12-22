@@ -1,5 +1,5 @@
 import type { EnemyInstanceDocument } from '../project/schema';
-import type { CombatEnemyProgram } from '../combat/runtime/combatRuntimeProgram';
+import type { CombatEnemyProgram } from './scenarioProgram';
 import { compileScenarioEnemy } from './compileScenarioEnemy';
 import { compileEnemyLifecycle } from './compileEnemyLifecycle';
 

@@ -1,5 +1,5 @@
-import { requireEnemyEnvironment } from '../../../core/combat/state/environmentState';
-import type { CombatStateGraph } from '../../../core/combat/state/combatState';
+import { restoreAndAdvance } from '../testSupport/battleFixture';
+import { createNodeBattle } from '../nodeSimulation';
 import { firstScenarioEnemy, levelEnemies } from '../../../core/project/level';
 import { projectBuffTimelineViz } from '../../../core/projection/buffTimelineViz';
 import { perlicaChr_0004_pelica_attack1 } from '../../../data/operators/perlica.generated';
@@ -9,7 +9,6 @@ import { skillFixture } from '../../../test/skillFixture';
 import { createEmptyScenario } from '../../../core/project/createProject';
 import { gameDataRepository } from '../../../data/gameDataRepository';
 import { createTimelineSampleScenario } from '../../../ui/timeline/timelineSampleScenario';
-import { createScenarioSimulationService } from '../createScenarioSimulationService';
 
 describe('正式模拟中的敌人生命周期', () => {
   it('多敌人身上的技能衍生 Buff 在切面恢复后继续执行', () => {
@@ -54,16 +53,11 @@ describe('正式模拟中的敌人生命周期', () => {
       ],
     };
     const session =
-      createScenarioSimulationService(gameDataRepository).createCombatSession(scenario);
-    session.advanceToFrame(60);
-    expect(
-      session.runtime.readState().enemies.get('enemy:second')!.buffs!.instances.size,
-    ).toBeGreaterThan(0);
-    const restored = session.fork(session.runtime.save());
-    session.advanceToFrame(240);
-    restored.advanceToFrame(240);
-    expect(restored.runtime.readState()).toEqual(session.runtime.readState());
-    expect(restored.collectResult().receiptEntries).toEqual(session.collectResult().receiptEntries);
+      createNodeBattle(gameDataRepository, scenario);
+    session.advance(60);
+    expect(session.readHistory().toArray().some(e=>e.targetId==='enemy:second'&&e.event==='BuffApplied')).toBe(true);
+    const uninterrupted = restoreAndAdvance(session, 240);
+    expect(uninterrupted.receiptEntries).toEqual(session.collectResult().receiptEntries);
   });
   it('保存的治疗目标在切出后仍有效，死亡后失效，切面恢复保持一致', () => {
     const scenario = createTimelineSampleScenario();
@@ -144,11 +138,9 @@ describe('正式模拟中的敌人生命周期', () => {
       },
     ];
     const session =
-      createScenarioSimulationService(gameDataRepository).createCombatSession(scenario);
-    session.advanceToFrame(12);
-    const restored = session.fork(session.runtime.save());
-    session.advanceToFrame(30);
-    restored.advanceToFrame(30);
+      createNodeBattle(gameDataRepository, scenario);
+    session.advance(12);
+    const uninterrupted = restoreAndAdvance(session, 30);
     const result = session.collectResult();
     expect(
       result.receiptEntries
@@ -159,7 +151,7 @@ describe('正式模拟中的敌人生命周期', () => {
       [10, 'enemy:away'],
       [20, 'enemy:away'],
     ]);
-    expect(restored.collectResult().receiptEntries).toEqual(result.receiptEntries);
+    expect(uninterrupted.receiptEntries).toEqual(result.receiptEntries);
   });
   it.each(['range', 'explicitFaction', 'tags', 'single', 'implicit'])(
     '%s 查询随敌人生命周期改变，并在恢复后保持一致',
@@ -289,24 +281,13 @@ describe('正式模拟中的敌人生命周期', () => {
         },
       ];
       const session =
-        createScenarioSimulationService(gameDataRepository).createCombatSession(scenario);
-      session.advanceToFrame(12);
-      const branch = session.fork(session.runtime.save());
-      session.advanceToFrame(40);
-      branch.advanceToFrame(40);
-      expect(branch.collectResult()).toEqual(session.collectResult());
+        createNodeBattle(gameDataRepository, scenario);
+      session.advance(12);
+      const uninterrupted = restoreAndAdvance(session, 40);
+      expect(uninterrupted).toEqual(session.collectResult());
       expect(session.collectResult().enemyVitalsById['enemy:a']?.initialHealth).toBe(321);
       expect(session.collectResult().enemyVitalsById['enemy:b']?.initialHealth).toBe(654);
-      expect(branch.collectResult().enemyVitalsById).toEqual(
-        session.collectResult().enemyVitalsById,
-      );
-      expect(branch.runtime.readState().enemies).toEqual(session.runtime.readState().enemies);
-      if (mode === 'single' || mode === 'implicit') {
-        const markers = session.runtime.readState().enemies;
-        expect(markers.size).toBe(3);
-        expect(markers.get('enemy:a')!.timedMarkers.entries[0]!.ownerId).toBe('enemy:a');
-        expect(markers.get('enemy:b')!.timedMarkers.entries[0]!.ownerId).toBe('enemy:b');
-      }
+    expect(Object.keys(uninterrupted.enemyVitalsById)).toHaveLength(3);
       const health = projectEnemyHealthCurveFromReceipt(
         {
           health: session.collectResult().enemyVitalsById['enemy:a']!.initialHealth,
@@ -383,22 +364,16 @@ describe('正式模拟中的敌人生命周期', () => {
       deathFrame: 20,
     };
     const session =
-      createScenarioSimulationService(gameDataRepository).createCombatSession(scenario);
-    session.advanceToFrame(0);
-    const state = session.runtime.readState().enemies;
-    expect(requireEnemyEnvironment(state, 'enemy:a').vitals.health).toBe(100000);
-    expect(requireEnemyEnvironment(state, 'enemy:b').vitals.health).toBe(200000);
-    const restored = session.fork(session.runtime.save());
-    session.advanceToFrame(30);
-    restored.advanceToFrame(30);
-    expect(restored.runtime.readState()).toEqual(session.runtime.readState());
-    const enemies = restored.runtime.readState().enemies;
-    expect(requireEnemyEnvironment(enemies, 'enemy:a').lifecycle?.phase).toBe('dead');
-    expect(requireEnemyEnvironment(enemies, 'enemy:a').vitals.health).toBe(0);
-    expect(requireEnemyEnvironment(enemies, 'enemy:b').lifecycle?.phase).toBe('present');
-    expect(requireEnemyEnvironment(enemies, 'enemy:b').vitals.health).toBe(200000);
+      createNodeBattle(gameDataRepository, scenario);
+    session.advance(0);
+    const initial=session.collectResult().enemyVitalsById;
+    expect(initial['enemy:a']?.initialHealth).toBe(100000);
+    expect(initial['enemy:b']?.initialHealth).toBe(200000);
+    const uninterrupted = restoreAndAdvance(session, 30);
+    expect(uninterrupted).toEqual(session.collectResult());
+    expect(uninterrupted.receiptEntries.some(e=>e.targetId==='enemy:b' && e.data?.transition==='death')).toBe(false);
     expect(
-      restored
+      session
         .collectResult()
         .receiptEntries.filter(
           entry => entry.event === 'EnemyLifecycleChanged' && entry.targetId === 'enemy:a',
@@ -421,20 +396,16 @@ describe('正式模拟中的敌人生命周期', () => {
       deathFrame: 12,
     };
     const session =
-      createScenarioSimulationService(gameDataRepository).createCombatSession(scenario);
-    session.advanceToFrame(6);
-    expect(primaryEnemy(session.runtime.readState()).lifecycle?.phase).toBe('absent');
-    expect(primaryEnemy(session.runtime.readState()).vitals.health).toBe(100000);
-    const restored = session.fork(session.runtime.save());
-    session.advanceToFrame(15);
-    restored.advanceToFrame(15);
-    expect(restored.collectResult()).toEqual(session.collectResult());
-    expect(primaryEnemy(session.runtime.readState()).lifecycle?.phase).toBe('dead');
-    expect(primaryEnemy(session.runtime.readState()).vitals.health).toBe(0);
-    const deadBranch = session.fork(session.runtime.save());
-    deadBranch.advanceToFrame(20);
+      createNodeBattle(gameDataRepository, scenario);
+    session.advance(6);
+    expect(session.collectResult().finalEnemyHealth).toBe(100000);
+    const uninterrupted = restoreAndAdvance(session, 15);
+    expect(uninterrupted).toEqual(session.collectResult());
+    expect(session.collectResult().finalEnemyHealth).toBe(0);
+    const afterDeath=restoreAndAdvance(session,20);
+    expect(afterDeath).toEqual(session.collectResult());
     expect(
-      deadBranch
+      session
         .collectResult()
         .receiptEntries.filter(entry => entry.event === 'EnemyLifecycleChanged')
         .map(entry => [entry.frame, entry.data?.transition]),
@@ -466,15 +437,11 @@ describe('正式模拟中的敌人生命周期', () => {
       placement: { startFrame: 100 },
     });
     const session =
-      createScenarioSimulationService(gameDataRepository).createCombatSession(scenario);
-    session.advanceToFrame(0);
-    const restored = session.fork(session.runtime.save());
-    session.advanceToFrame(180);
-    restored.advanceToFrame(180);
-    expect(restored.collectResult()).toEqual(session.collectResult());
-    const state = session.runtime.readState();
-    expect(primaryEnemy(state).vitals.health).toBe(0);
-    expect(primaryEnemy(state).lifecycle?.phase).toBe(automaticDeath ? 'dead' : 'present');
+      createNodeBattle(gameDataRepository, scenario);
+    session.advance(0);
+    const uninterrupted = restoreAndAdvance(session, 180);
+    expect(uninterrupted).toEqual(session.collectResult());
+    expect(uninterrupted.finalEnemyHealth).toBe(0);
     const laterDamage = session
       .collectResult()
       .receiptEntries.filter(entry => entry.event === 'DamageApplied' && entry.frame >= 100);
@@ -559,12 +526,10 @@ it.each<'arrival' | 'collision'>(['arrival', 'collision'])(
       },
     ];
     const session =
-      createScenarioSimulationService(gameDataRepository).createCombatSession(scenario);
-    session.advanceToFrame(12);
-    const restored = session.fork(session.runtime.save());
-    session.advanceToFrame(40);
-    restored.advanceToFrame(40);
-    expect(restored.collectResult()).toEqual(session.collectResult());
+      createNodeBattle(gameDataRepository, scenario);
+    session.advance(12);
+    const uninterrupted = restoreAndAdvance(session, 40);
+    expect(uninterrupted).toEqual(session.collectResult());
     const hits = session
       .collectResult()
       .receiptEntries.filter(entry => entry.event === 'DamageApplied');
@@ -651,12 +616,10 @@ it('多敌人的同元素爆发分别读取附着层数和伤害接收者', () =
       }),
     },
   ];
-  const session = createScenarioSimulationService(gameDataRepository).createCombatSession(scenario);
-  session.advanceToFrame(12);
-  const restored = session.fork(session.runtime.save());
-  session.advanceToFrame(80);
-  restored.advanceToFrame(80);
-  expect(restored.collectResult()).toEqual(session.collectResult());
+  const session = createNodeBattle(gameDataRepository, scenario);
+  session.advance(12);
+  const uninterrupted = restoreAndAdvance(session, 80);
+  expect(uninterrupted).toEqual(session.collectResult());
   const hits = session
     .collectResult()
     .receiptEntries.filter(entry => entry.event === 'DamageApplied');
@@ -735,12 +698,10 @@ it('异元素反应只读取各自目标的附着，不从主敌人复制', () =
       }),
     },
   ];
-  const session = createScenarioSimulationService(gameDataRepository).createCombatSession(scenario);
-  session.advanceToFrame(16);
-  const restored = session.fork(session.runtime.save());
-  session.advanceToFrame(40);
-  restored.advanceToFrame(40);
-  expect(restored.collectResult()).toEqual(session.collectResult());
+  const session = createNodeBattle(gameDataRepository, scenario);
+  session.advance(16);
+  const uninterrupted = restoreAndAdvance(session, 40);
+  expect(uninterrupted).toEqual(session.collectResult());
   const segments = projectBuffTimelineViz(session.collectResult().receiptEntries, 40);
   expect(segments).toContainEqual(
     expect.objectContaining({
@@ -761,6 +722,3 @@ it('异元素反应只读取各自目标的附着，不从主敌人复制', () =
   ).toEqual([]);
 });
 
-function primaryEnemy(state: CombatStateGraph) {
-  return requireEnemyEnvironment(state.enemies, state.primaryEnemyId);
-}

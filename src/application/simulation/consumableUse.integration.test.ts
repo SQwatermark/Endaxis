@@ -1,10 +1,10 @@
+import { simulateFixture } from './testSupport/battleFixture';
 import { createTestTrack } from '../../core/project/fixtures/track';
 import { describe, expect, it } from 'vitest';
-import { ExplicitCriticalSampleSource } from '../../core/combat/random/criticalSampleSource';
+
 import { createEmptyScenario } from '../../core/project/createProject';
 import { gameDataRepository } from '../../data/gameDataRepository';
 import { perlica } from '../../data/operators/perlica.generated';
-import { runStandardPlayerDamageScenarioSimulation } from './runStandardPlayerDamageScenarioSimulation';
 
 describe('active consumable input', () => {
   it('applies a generated Buff and replaces the previous consumable group on the same operator', () => {
@@ -37,14 +37,9 @@ describe('active consumable input', () => {
       },
     );
 
-    const result = runStandardPlayerDamageScenarioSimulation({
-      scenario,
-      endFrame: 11,
-      criticalSamples: new ExplicitCriticalSampleSource([]),
-      resolveNonRandomRuntimeSnapshot: () => {
-        throw new Error('consumable-only fixture must not resolve damage');
-      },
-      options: {
+    const result = simulateFixture({scenario,
+endFrame: 11,
+options: {
         index: gameDataRepository,
         resources: {
           sharedSpGain: { baseGainEfficiency: 1 },
@@ -52,8 +47,7 @@ describe('active consumable input', () => {
           ultimateEnergySystemUnlocked: true,
           normalSkillUltimateEnergy: { selfGainPerSp: 0.065, otherGainPerSp: 0.065 },
         },
-      },
-    });
+      }});
 
     expect(
       result.receiptEntries

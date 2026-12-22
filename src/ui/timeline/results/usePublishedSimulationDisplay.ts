@@ -1,7 +1,8 @@
 import { computed, shallowRef, watch, type Ref } from 'vue';
 import type { CombatReceiptEntry } from '../../../core/combat/receipt/combatReceipt';
 import { levelEnemies } from '../../../core/project/level';
-import { timelineReceiptGroups } from './timelineReceiptGroups';
+import { TimelinePreview } from '../../../application/simulation/timelinePreview';
+import { timelineEntries, timelineReceiptGroups } from './timelineReceiptGroups';
 import { projectPublishedEnemies } from './publishedEnemyCurves';
 import { CombatObjectOrigins } from '../../../core/projection/combatObjectOrigins';
 import { projectTimelineEffects } from '../../../core/projection/enemyEffectViz';
@@ -98,9 +99,15 @@ export function usePublishedSimulationDisplay(
     },
     { flush: 'sync' },
   );
-  const publishedReceiptEntries = computed(() => display.value.log?.history.toArray() ?? []);
+  const publishedReceiptEntries = computed(() => timelineEntries(display.value.log?.history));
   const receiptGroups = computed(() => timelineReceiptGroups(display.value.log?.history));
-  const publishedOrigins = computed(() => new CombatObjectOrigins(publishedReceiptEntries.value));
+  const preview = computed(() => {
+    const history = display.value.log?.history;
+    return history instanceof TimelinePreview ? history : undefined;
+  });
+  const publishedOrigins = computed(
+    () => preview.value?.origins ?? new CombatObjectOrigins(publishedReceiptEntries.value),
+  );
   const operatorStatuses = computed(() =>
     projectOperatorStatusSources(display.value.sources.owners),
   );
@@ -132,6 +139,7 @@ export function usePublishedSimulationDisplay(
   const timelineEffects = project('effects', (entries, end) =>
     projectTimelineEffects(entries, end, {
       entityBuffs: operatorStatuses.value.damageBuffs,
+      buffPresentation: preview.value?.buffs,
       physicalStatuses: physicalStatusSegments.value,
       targetIds: [...publishedEnemies.value.keys()],
       origins: publishedOrigins.value,

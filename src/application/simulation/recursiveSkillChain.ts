@@ -1,7 +1,7 @@
-import { skillInputIssues } from '../../core/combat/skills/combatInputExecution';
+import { skillInputIssues } from '../../core/projection/skillInputIssues';
 import type { ScenarioDocument } from '../../core/project/schema';
 import type { CombatReceiptView } from '../../core/combat/receipt/combatReceiptHistory';
-import type { ContinuationPlan } from '../../core/combat/runtime/combatInputRuntime';
+import type { ContinuationPlan } from '../../core/combat/inputs/combatInputs';
 
 /** 编辑建议使用预留的文档身份；不进入存档，不改技能定义。 */
 export interface RecursiveSkillChain {

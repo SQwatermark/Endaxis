@@ -30,8 +30,8 @@ import type {
 import type { ResolvedActionSequence, ResolvedSkillBuffDefinition } from './combatProgram';
 import { resolveBlackboardValues, resolveLevelValue } from './compileActionValues';
 import { compileIndependentBuffResource } from './compileSkill';
-import type { EquipmentContributionSource } from '../combat/state/foundationState';
-export type { EquipmentContributionSource } from '../combat/state/foundationState';
+import type { EquipmentContributionSource } from '../combat/receipt/combatFacts';
+export type { EquipmentContributionSource } from '../combat/receipt/combatFacts';
 
 /** 等级值已展开、可交给 Build Resolver 聚合的常驻修正。 */
 export type ResolvedEquipmentModifier =

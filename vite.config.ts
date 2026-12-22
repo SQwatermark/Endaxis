@@ -6,7 +6,7 @@ import vue from '@vitejs/plugin-vue';
 import vueDevTools from 'vite-plugin-vue-devtools';
 
 // https://vite.dev/config/
-export default defineConfig({
+const sharedConfig = defineConfig({
   plugins: [
     // public 绝对 URL 保持浏览器路径，不能在 Windows SSR 测试中转为无盘符的文件导入。
     vue({ template: { transformAssetUrls: { includeAbsolute: false } } }),
@@ -35,16 +35,22 @@ export default defineConfig({
       },
     },
   },
-  resolve: {
-    alias: {
-      '@': fileURLToPath(new URL('./src', import.meta.url)),
-    },
-  },
   server: {
     // Rebuilds create thousands of short-lived source, audit, and WebP files. They are loaded
     // explicitly by the compiler when needed; watching them only causes Windows directory locks
     // and unnecessary dev-server reload work.
     watch: { ignored: ['**/tmp/**', '**/.local/**'] },
+  },
+});
+
+const source = (path: string) => fileURLToPath(new URL(path, import.meta.url));
+
+export default defineConfig({
+  ...sharedConfig,
+  resolve: {
+    alias: {
+      '@': source('./src'),
+    },
   },
   test: {
     // 超时用于发现卡死，不作为性能断言。完整编译和源码扫描在 CI 上可能超过 5 秒。

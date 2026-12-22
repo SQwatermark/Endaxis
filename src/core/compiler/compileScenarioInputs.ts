@@ -1,12 +1,12 @@
-/** 固定排程和逐帧会话共用的技能块及标记编译。与动作图和具体执行宿主无关。 */
+/** 将手排技能块和标记编译成按帧排序的输入。 */
 import { resolveBattleSettings } from '../project/battleSettings';
-import type { SkillInputGroup } from '../combat/runtime/combatInputRuntime';
 import type {
+  SkillInputGroup,
   ScheduledSkillInput,
   ScheduledDodgeInput,
   ScheduledExternalCombatEventInput,
   ScheduledConsumableUseInput,
-} from '../combat/state/environmentState';
+} from '../combat/inputs/combatInputs';
 import type { OperatorDefinition } from '../game-data/operatorDefinition';
 import { resolveUniquePlayerActionForSkill } from '../game-data/resolvePlayerActionRoute';
 import type { ScenarioDocument, SkillCastDocument } from '../project/schema';
@@ -116,7 +116,7 @@ function compileScenarioExternalEventInputs(
     .sort((left, right) => left.frame - right.frame);
 }
 
-export function compileScenarioMarkerInputs(scenario: ScenarioDocument) {
+export function compileDodgeInputs(scenario: ScenarioDocument) {
   const dashes: ScheduledDodgeInput[] = [];
   const successes: ScheduledDodgeInput[] = [];
   for (const marker of dodgeInputs(scenario)) {
@@ -136,7 +136,11 @@ export function compileScenarioMarkerInputs(scenario: ScenarioDocument) {
     }
   }
   // 稳定排序保留同帧声明顺序。同一帧的全部 Dash 都要先于成功事件。
-  const dodges = dashes.concat(successes).sort((a, b) => a.frame - b.frame);
+  return dashes.concat(successes).sort((a, b) => a.frame - b.frame);
+}
+
+export function compileScenarioMarkerInputs(scenario: ScenarioDocument) {
+  const dodges = compileDodgeInputs(scenario);
   const consumableUses: ScheduledConsumableUseInput[] = [];
   for (const track of scenario.tracks) {
     if (!track) continue;

@@ -1,3 +1,4 @@
+import { createNodeSimulation } from './nodeSimulation';
 import { createTestTrack } from '../../core/project/fixtures/track';
 import { expect, it, vi } from 'vitest';
 import type { SkillDefinition } from '../../../packages/game-data-contract/src/skills.ts';
@@ -14,11 +15,13 @@ import { createEmptyScenario } from '../../core/project/createProject';
 import recordingFile from '../../core/input-recording/fixtures/battle-input-v1.json';
 import { parseBattleInputRecording } from '../../core/input-recording/battleInputRecording';
 import { createGameDataRepository } from '../../data/createGameDataRepository';
+import { commonBuffDefinitions } from '../../data/buffs/commonDefinitions';
 import { perlica } from '../../data/operators/perlica.generated';
 import { placeSkillGroup } from '../editor/skillGroupPlacement';
-import { createScenarioSimulationService } from './createScenarioSimulationService';
+
 import type { ScenarioSimulationGameData } from './scenarioSimulationGameData';
-import { postSimulationResult } from './scenarioSimulationWorkerProtocol';
+import { postSimulationResult, resolveSimulationRequest } from './scenarioSimulationWorkerProtocol';
+import { TimelinePreview, releaseTimeline } from './timelinePreview';
 import { WorkerScenarioSimulationService } from './workerScenarioSimulationService';
 
 function harness(buildPreview?: ConstructorParameters<typeof WorkerScenarioSimulationService>[2]) {
@@ -138,13 +141,13 @@ it('图场景通过 Worker 数据包往返后仍执行技能', async () => {
   const repository = createGameDataRepository({
     revision: 'worker-graph',
     operators: [definition],
-    commonDefinitionSources: [],
+    commonDefinitionSources: [{ id: 'shared', buffDefinitions: commonBuffDefinitions }],
   });
   const worker = {
     postMessage: vi.fn(async (request: SimulationWorkerRequest) => {
       try {
         const restored = createGameDataRepository(request.gameData!);
-        const service = createScenarioSimulationService(restored);
+        const service = createNodeSimulation(restored);
         const result = await service.simulate(request.scenario, request.endFrame);
         postSimulationResult(request.id, result, [], 0, message =>
           worker.onmessage?.({ data: structuredClone(message) } as MessageEvent),
@@ -247,6 +250,78 @@ it('去除请求代理时保留 Infinity 和共享图引用', async () => {
   await pending;
   service.dispose();
 });
+it('查询上次发布不结清正在排队的编辑请求，丢弃的预览也要释放', async () => {
+  const { worker, service, reply } = harness();
+  const source = createEmptyScenario('timeline', 'timeline');
+  const respond = (id: number, prefix = 0) => {
+    worker.onmessage({
+      data: {
+        id,
+        timelineChunk: {
+          offset: 0,
+          end: { length: 1, prefix, frame: id },
+          rows: prefix ? [] : [{ sequence: 0, frame: 0, time: 0, event: 'SkillStarted' }],
+        },
+      },
+    });
+    worker.onmessage({
+      data: {
+        id,
+        ok: true,
+        samples: [],
+        preview: {
+          run: { frame: id },
+          rowCount: 1 - prefix,
+          resourceCurves: {
+            sp: {
+              resource: 'sp',
+              maxValue: 300,
+              prefix,
+              points: new Float64Array(prefix ? [] : [0, 0, -1, 200, 0]),
+            },
+            ultimateEnergy: [],
+          },
+        },
+      },
+    });
+  };
+  try {
+    const initial = service.previewTimeline(source, 1);
+    expect(worker.postMessage.mock.lastCall![0]).toMatchObject({ id: 1, timeline: true });
+    respond(1);
+    const first = await initial;
+    const history = first.receiptHistory;
+    if (!(history instanceof TimelinePreview)) throw Error('missing timeline');
+    const next = service.previewTimeline(source, 2);
+    expect(worker.postMessage.mock.lastCall![0]).toMatchObject({
+      id: 2,
+      receiptBaseId: 1,
+      timeline: true,
+    });
+    const queued = service.previewTimeline(source, 3);
+    const details = history.details.history();
+    expect(worker.postMessage.mock.lastCall![0]).toMatchObject({ timelineId: 1, queryId: 1 });
+    worker.onmessage({ data: { queryId: 1, rows: history.rows, done: true } });
+    expect((await details).toArray()).toEqual(history.rows);
+    expect(worker.postMessage).toHaveBeenCalledTimes(3);
+    respond(2, 1);
+    const second = await next;
+    expect(second.receiptHistory.get(0)).toBe(history.get(0));
+    service.clearCache();
+    respond(3);
+    await expect(queued).rejects.toMatchObject({ name: 'AbortError' });
+    expect(worker.postMessage.mock.lastCall![0]).toEqual({ timelineId: 3, release: true });
+    releaseTimeline(first);
+    releaseTimeline(second);
+    const full = service.simulate(source, 1);
+    expect(worker.postMessage.mock.lastCall![0]).not.toHaveProperty('receiptBaseId');
+    reply(4);
+    await full;
+  } finally {
+    service.dispose();
+  }
+});
+
 it('在主线程从纯回执数据重建固定历史视图', async () => {
   const { worker, service } = harness();
   const scenario = createEmptyScenario('history', 'history');
@@ -286,6 +361,120 @@ it('在主线程从纯回执数据重建固定历史视图', async () => {
   expect(continued.receiptHistory.toArray()).toBe(continued.receiptEntries);
   service.dispose();
 });
+it('拖动只传锚点，改动释放参数、结构或标记时重新传递方案', async () => {
+  const { worker, service } = harness();
+  const source = createEmptyScenario('moves', 'moves');
+  const track = createTestTrack('track', perlica.slug);
+  source.tracks[0] = track;
+  track.skillCasts = [20, 80].map((frame, index) => ({
+    id: 'cast-' + index,
+    placement: { startFrame: frame },
+    source: { kind: 'operatorSkill', skillGroupKey: 'battleSkill', skillKey: 'skill' },
+  }));
+  const respond = (id: number) =>
+    worker.onmessage({
+      data: { id, ok: true, samples: [], result: { frame: 120, receiptEntries: [] } },
+    });
+  const first = service.simulate(source, 120);
+  respond(1);
+  await first;
+  const moved = { ...source, tracks: [...source.tracks] as typeof source.tracks };
+  moved.tracks[0] = {
+    ...track,
+    skillCasts: track.skillCasts.map((c, i) => ({
+      ...c,
+      placement: { startFrame: i * 60 },
+    })),
+  };
+  const pending = service.simulate(moved, 120);
+  const patch = worker.postMessage.mock.lastCall![0];
+  expect(patch).not.toHaveProperty('scenario');
+  expect(patch.moves).toEqual([
+    { castId: 'cast-0', frame: 0 },
+    { castId: 'cast-1', frame: 60 },
+  ]);
+  const previous = { id: 1, scenario: source };
+  expect(resolveSimulationRequest(patch, previous).scenario).toEqual(moved);
+  expect(track.skillCasts[0]!.placement.startFrame).toBe(20);
+  expect(() => resolveSimulationRequest(patch, { ...previous, id: 2 })).toThrow('edit base');
+  expect(() =>
+    resolveSimulationRequest({ ...patch, moves: [{ castId: 'removed', frame: 1 }] }, previous),
+  ).toThrow('anchor');
+  respond(2);
+  await pending;
+  const modified = moved.tracks[0].skillCasts;
+  const withSeed = { ...modified[0]!, simulationInputs: { randomSeed: 7 } };
+  for (const [index, casts] of [
+    [withSeed, modified[1]!],
+    [withSeed, { ...modified[1]!, placement: { afterCastId: withSeed.id } }],
+    [withSeed],
+  ].entries()) {
+    const next = { ...source, tracks: [...source.tracks] as typeof source.tracks };
+    next.tracks[0] = { ...track, skillCasts: casts };
+    const run = service.simulate(next, 120);
+    expect(worker.postMessage.mock.lastCall![0].scenario).toEqual(next);
+    respond(index + 3);
+    await run;
+  }
+  const marked = {
+    ...source,
+    markers: [
+      {
+        kind: 'operatorHit' as const,
+        id: 'hit',
+        frame: 10,
+        owner: { scope: 'operator' as const, trackId: track.id },
+      },
+    ],
+  };
+  const run = service.simulate(marked, 120);
+  expect(worker.postMessage.mock.lastCall![0].scenario).toEqual(marked);
+  respond(6);
+  await run;
+  service.dispose();
+});
+
+it('中断的在途拖动不会被用作下一次移动的基准', async () => {
+  const { worker, service } = harness();
+  const source = createEmptyScenario('abort-shift', 'abort-shift');
+  source.tracks[0] = createTestTrack('track', perlica.slug);
+  const scenario = placeSkillGroup({
+    scenario: source,
+    trackIndex: 0,
+    operator: perlica,
+    skillGroupKey: 'battleSkill',
+    startFrame: 10,
+    ids: { allocate: () => 'cast' },
+  }).scenario;
+  const move = (frame: number) => {
+    const track = scenario.tracks[0]!;
+    const tracks: typeof scenario.tracks = [...scenario.tracks];
+    tracks[0] = {
+      ...track,
+      skillCasts: [{ ...track.skillCasts[0]!, placement: { startFrame: frame } }],
+    };
+    return { ...scenario, tracks };
+  };
+  const reply = (id: number) =>
+    worker.onmessage({
+      data: { id, ok: true, samples: [], result: { frame: 100, receiptEntries: [] } },
+    });
+  const first = service.simulate(scenario, 100);
+  reply(1);
+  await first;
+  const controller = new AbortController();
+  const obsolete = service.simulate(move(20), 100, controller.signal).catch(error => error.name);
+  expect(worker.postMessage.mock.lastCall![0].moves).toBeDefined();
+  controller.abort();
+  const latest = service.simulate(move(30), 100);
+  reply(2);
+  expect(await obsolete).toBe('AbortError');
+  expect(worker.postMessage.mock.lastCall![0].scenario).toEqual(move(30));
+  reply(3);
+  await latest;
+  service.dispose();
+});
+
 it('长回执分批接续已发布的前缀，最后一批到达前不发布也不启动下一次预览', async () => {
   const { worker, service } = harness();
   const scenario = createEmptyScenario('chunks', '分批传输');

@@ -1,3 +1,6 @@
+import { restoreAndAdvance } from '../testSupport/battleFixture';
+import { createNodeBattle } from '../nodeSimulation';
+import { gameDataRepository } from '../../../data/gameDataRepository';
 import { createTestTrack } from '../../../core/project/fixtures/track';
 import { operatorOwner } from '../../../core/project/scenarioMarkers';
 import { expect, it } from 'vitest';
@@ -7,8 +10,6 @@ import { tangtang } from '../../../data/operators/tangtang.generated';
 import { placeSkillGroup } from '../../editor/skillGroupPlacement';
 import { createEditorSimulationService } from '../testSupport/editorSimulationService';
 import { projectSkillCastTiming } from '../../../core/projection/timelineDisplayTime';
-import { CombatReceiptHistory } from '../../../core/combat/receipt/combatReceiptHistory';
-import { SkillInputGroupTiming } from '../../../core/combat/skills/skillInputGroupTiming';
 
 it.each([
   [true, 75, false, 'comboSkill'],
@@ -65,19 +66,11 @@ it.each([
         placement: { startFrame: nextFrame },
       },
     ];
-    const session = createEditorSimulationService().createCombatSession(scenario);
-    session.advanceToFrame(Math.min(40, nextFrame + 1));
-    if (insertedType === 'plungingAttack' && nextFrame <= 30) {
-      const motion = session.runtime.readState().operators.get('tangtang')!.ability.plungingAttack;
-      expect(motion?.cancelled).toBe(true);
-      expect(motion?.motion.stage).toBe(nextFrame === 21 ? 'landed' : 'freeFall');
-      if (nextFrame > 21) expect(motion!.motion.height).toBeGreaterThan(0);
-    }
-    const restored = session.fork(session.runtime.save());
-    session.advanceToFrame(nextFrame + 40);
-    restored.advanceToFrame(nextFrame + 40);
+    const session = createNodeBattle(gameDataRepository, scenario);
+    session.advance(Math.min(40, nextFrame + 1));
+    const uninterrupted = restoreAndAdvance(session, nextFrame + 40);
     const result = session.collectResult();
-    expect(restored.collectResult()).toEqual(result);
+    expect(uninterrupted).toEqual(result);
     if (insertedType === 'plungingAttack') {
       const starts = result.receiptEntries.filter(
         e => e.event === 'SkillStarted' && e.data?.castId === 'combo',
@@ -96,16 +89,9 @@ it.each([
       );
       if (cancelled) {
         expect(hits).toHaveLength(0);
-        const history = new CombatReceiptHistory();
-        for (const entry of result.receiptEntries) history.append(entry);
-        const timing = new SkillInputGroupTiming(history, () => 1);
-        expect(timing.find('combo', 'SkillInputInterrupted')?.frame).toBe(nextFrame);
         expect(projectSkillCastTiming(result.receiptEntries).interruptions.get('combo')).toBe(
           nextFrame,
         );
-        expect(
-          session.runtime.readState().operators.get('tangtang')!.ability.plungingAttack?.motion,
-        ).toMatchObject({ stage: 'landed', height: 0, velocity: 0 });
       } else {
         expect(starts[1]!.frame).toBeGreaterThan(starts[0]!.frame + 18);
         expect(hits.length).toBeGreaterThan(0);

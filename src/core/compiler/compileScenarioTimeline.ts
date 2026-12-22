@@ -12,12 +12,12 @@ import type { CompileUpgradeEntry } from './compileOperatorUpgrades';
  * 不再从存档快照读取时间轴。`disabled` 从 `presentation` 读取。
  * 基于干员模板的完整 `customDefinition` 会直接参与编译；只有不携带战斗定义的自由展示块失败。
  */
-import type { SkillInputGroup } from '../combat/runtime/combatInputRuntime';
+import type { SkillInputGroup } from '../combat/inputs/combatInputs';
 import type {
   CombatOperatorProgram,
   CombatSkillCastProgram,
-} from '../combat/runtime/combatRuntimeProgram';
-import type { ScheduledSkillInput } from '../combat/state/environmentState';
+} from './scenarioProgram';
+import type { ScheduledSkillInput } from '../combat/inputs/combatInputs';
 import type { CommonDefinitionSource } from '../game-data/gameDataRepository';
 import type {
   OperatorAttribute,

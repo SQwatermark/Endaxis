@@ -1,8 +1,9 @@
+import { restoreAndAdvance } from '../testSupport/battleFixture';
+import { createNodeBattle } from '../nodeSimulation';
 import { firstScenarioEnemy } from '../../../core/project/level';
 import { describe, it, expect } from 'vitest';
 import { createTimelineSampleScenario } from '../../../ui/timeline/timelineSampleScenario';
 import { gameDataRepository } from '../../../data/gameDataRepository';
-import { createScenarioSimulationService } from '../createScenarioSimulationService';
 
 describe('生成技能的多敌人命中', () => {
   it.each([1, 2, 3, 4])('莱万汀强化 A%i 按目标分别计数，切面恢复保持双目标命中', stage => {
@@ -36,11 +37,9 @@ describe('生成技能的多敌人命中', () => {
       ],
     };
     const session =
-      createScenarioSimulationService(gameDataRepository).createCombatSession(scenario);
-    session.advanceToFrame(1);
-    const restored = session.fork(session.runtime.save());
-    session.advanceToFrame(90);
-    restored.advanceToFrame(90);
+      createNodeBattle(gameDataRepository, scenario);
+    session.advance(1);
+    const uninterrupted = restoreAndAdvance(session, 90);
     const hits = session
       .collectResult()
       .receiptEntries.filter(entry => entry.event === 'DamageApplied');
@@ -49,7 +48,7 @@ describe('生成技能的多敌人命中', () => {
     expect(primary.length).toBeGreaterThan(0);
     expect(secondary.map(entry => entry.frame)).toEqual(primary.map(entry => entry.frame));
     if (stage === 1) expect(primary).toHaveLength(1);
-    expect(restored.collectResult().receiptEntries).toEqual(session.collectResult().receiptEntries);
+    expect(uninterrupted.receiptEntries).toEqual(session.collectResult().receiptEntries);
   });
 });
 
@@ -98,8 +97,8 @@ it.each(
         presenceChanges: [{ id: 'out', frame: 10, present: false }],
       };
     const session =
-      createScenarioSimulationService(gameDataRepository).createCombatSession(scenario);
-    session.advanceToFrame(180);
+      createNodeBattle(gameDataRepository, scenario);
+    session.advance(180);
     const hits = session
       .collectResult()
       .receiptEntries.filter(entry => entry.event === 'DamageApplied');
@@ -159,12 +158,10 @@ it.each([false, true])(
       },
     ];
     const session =
-      createScenarioSimulationService(gameDataRepository).createCombatSession(scenario);
-    session.advanceToFrame(80);
-    const restored = session.fork(session.runtime.save());
-    session.advanceToFrame(600);
-    restored.advanceToFrame(600);
-    expect(restored.collectResult()).toEqual(session.collectResult());
+      createNodeBattle(gameDataRepository, scenario);
+    session.advance(80);
+    const uninterrupted = restoreAndAdvance(session, 600);
+    expect(uninterrupted).toEqual(session.collectResult());
     const receipts = session.collectResult().receiptEntries;
     expect(
       receipts.some(
@@ -236,11 +233,9 @@ it.each([0, 1, 2])(
       ],
     };
     const session =
-      createScenarioSimulationService(gameDataRepository).createCombatSession(scenario);
-    session.advanceToFrame(88);
-    const restored = session.fork(session.runtime.save());
-    session.advanceToFrame(180);
-    restored.advanceToFrame(180);
+      createNodeBattle(gameDataRepository, scenario);
+    session.advance(88);
+    const uninterrupted = restoreAndAdvance(session, 180);
     const result = session.collectResult();
     const hits = result.receiptEntries.filter(
       entry => entry.event === 'DamageApplied' && entry.sourceId === track.id,
@@ -253,7 +248,7 @@ it.each([0, 1, 2])(
             [89, 'enemy:extra-0'],
           ],
     );
-    expect(restored.collectResult().receiptEntries).toEqual(result.receiptEntries);
+    expect(uninterrupted.receiptEntries).toEqual(result.receiptEntries);
   },
 );
 
@@ -312,11 +307,9 @@ it.each([false, true])(
     if (withoutInitialEnemy)
       scenario.level.enemies = scenario.level.enemies.filter(enemy => enemy.id !== 'enemy');
     const session =
-      createScenarioSimulationService(gameDataRepository).createCombatSession(scenario);
-    session.advanceToFrame(55);
-    const restored = session.fork(session.runtime.save());
-    session.advanceToFrame(240);
-    restored.advanceToFrame(240);
+      createNodeBattle(gameDataRepository, scenario);
+    session.advance(55);
+    const uninterrupted = restoreAndAdvance(session, 240);
     const hits = session
       .collectResult()
       .receiptEntries.filter(entry => entry.event === 'DamageApplied');
@@ -325,7 +318,7 @@ it.each([false, true])(
         ? ['enemy:second', 'enemy:third']
         : ['enemy:second', 'enemy:third', 'enemy'],
     );
-    expect(restored.collectResult()).toEqual(session.collectResult());
+    expect(uninterrupted).toEqual(session.collectResult());
   },
 );
 
@@ -376,11 +369,9 @@ it.each([
       { kind: 'enemyTargetSwitch' as const, id: 'switch', frame: 22, enemyId: 'enemy:second' },
     ];
     const session =
-      createScenarioSimulationService(gameDataRepository).createCombatSession(scenario);
-    session.advanceToFrame(40);
-    const restored = session.fork(session.runtime.save());
-    session.advanceToFrame(100);
-    restored.advanceToFrame(100);
+      createNodeBattle(gameDataRepository, scenario);
+    session.advance(40);
+    const uninterrupted = restoreAndAdvance(session, 100);
     const result = session.collectResult();
     const hits = result.receiptEntries.filter(e => e.event === 'DamageApplied');
     const attachments = result.receiptEntries.filter(e => e.event === 'ElementalInflictionApplied');
@@ -394,7 +385,7 @@ it.each([
       expect(hits).toEqual([]);
       expect(attachments).toEqual([]);
     }
-    expect(restored.collectResult()).toEqual(result);
+    expect(uninterrupted).toEqual(result);
   },
 );
 
@@ -431,11 +422,9 @@ it.each([0, 120])('祀 A1 持续命中盒查询真实在场集合（首敌出生
       ].map(item => ({ ...item, id: 'enemy:' + item.id })),
     ],
   };
-  const session = createScenarioSimulationService(gameDataRepository).createCombatSession(scenario);
-  session.advanceToFrame(3);
-  const restored = session.fork(session.runtime.save());
-  session.advanceToFrame(60);
-  restored.advanceToFrame(60);
+  const session = createNodeBattle(gameDataRepository, scenario);
+  session.advance(3);
+  const uninterrupted = restoreAndAdvance(session, 60);
   const hits = session
     .collectResult()
     .receiptEntries.filter(entry => entry.event === 'DamageApplied');
@@ -444,5 +433,5 @@ it.each([0, 120])('祀 A1 持续命中盒查询真实在场集合（首敌出生
   expect(hits.filter(hit => hit.targetId === 'enemy').map(hit => hit.frame)).toEqual(
     primarySpawn === 0 ? secondary.map(hit => hit.frame) : [],
   );
-  expect(restored.collectResult()).toEqual(session.collectResult());
+  expect(uninterrupted).toEqual(session.collectResult());
 });

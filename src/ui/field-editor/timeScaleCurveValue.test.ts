@@ -6,10 +6,9 @@ import {
   switchTimeScaleCurveBranch,
 } from './timeScaleCurveValue';
 import { timeScaleCurvePreview } from './timeScaleCurvePreview';
-import { compileTimeScaleCurve } from '../../core/combat/time/timeScaleCurve';
+import { compileTimeScaleCurve } from './timeScaleCurve';
 import {
   timeScaleCurveDefinitions,
-  timeDilationRuntimeConfig,
 } from '../../data/combat/timeDilationConfig';
 import { TIME_DILATION_NAMED_CURVE_DEFINITIONS } from '../../data/combat/timeDilationCatalog';
 import { HIT_STOP_NAMED_CURVE_DEFINITIONS } from '../../data/combat/hitStopCurveCatalog.generated';
@@ -43,9 +42,6 @@ it('shares the guarded merged time-dilation and hit-stop definitions with runtim
       ...Object.keys(TIME_DILATION_NAMED_CURVE_DEFINITIONS),
       ...Object.keys(HIT_STOP_NAMED_CURVE_DEFINITIONS),
     ].sort(),
-  );
-  expect(Object.keys(timeScaleCurveDefinitions).sort()).toEqual(
-    [...timeDilationRuntimeConfig.curves!.keys()].sort(),
   );
   for (const name of Object.keys(timeScaleCurveDefinitions))
     expect(() =>

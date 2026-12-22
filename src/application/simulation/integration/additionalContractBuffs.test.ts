@@ -1,18 +1,15 @@
+import { createFixtureBattle, type BattleFixture } from '../testSupport/battleFixture';
 import { createTestTrack } from '../../../core/project/fixtures/track';
 import { firstScenarioEnemy } from '../../../core/project/level';
-import { prepareStandardPlayerDamageScenarioRuntime } from '../runStandardPlayerDamageScenarioSimulation';
-import { createStandardPlayerDamageCombatSession } from '../standardPlayerDamageCombatSession';
+
 import { projectPoiseCurve, readPoiseChanges } from '../../../core/projection/poiseCurves';
 import { skillFixture } from '../../../test/skillFixture';
-import { elementalAttachments } from '../../../data/buffs/elementalAttachments';
-import { compoundStatusFactories } from '../../../data/buffs/compoundStatusFactories';
-import { skillSettings } from '../../../data/combat/skillSettings';
+
 import { it, expect } from 'vitest';
 import { createEmptyScenario } from '../../../core/project/createProject';
 import { gameDataRepository } from '../../../data/gameDataRepository';
 import { ActionGraphDefinitionRepository } from '../../../core/compiler/actionGraphDefinitionRepository';
 import { MechanicAdapterRegistry } from '../../../core/scenarioMechanics/mechanicCompiler';
-import { runStandardPlayerDamageScenarioSimulation } from '../../../application/simulation/runStandardPlayerDamageScenarioSimulation';
 
 function run(
   root: string,
@@ -86,35 +83,20 @@ function run(
       0,
     )
     .compileEntry({ $sequence: 'init' }, 'native-contract');
-  const simulate: typeof runStandardPlayerDamageScenarioSimulation =
-    checkpointFrame === undefined
-      ? runStandardPlayerDamageScenarioSimulation
-      : input => {
-          const prepared = prepareStandardPlayerDamageScenarioRuntime(input);
-          const parent = createStandardPlayerDamageCombatSession(
-            prepared.compiled,
-            prepared.restoredEnvironment,
-          );
-          parent.advanceToFrame(checkpointFrame);
-          const child = parent.fork(parent.runtime.save());
-          parent.advanceToFrame(input.endFrame);
-          child.advanceToFrame(input.endFrame);
-          const result = parent.collectResult();
-          expect(child.collectResult()).toEqual(result);
-          return result;
-        };
+  function simulate(input: BattleFixture) {
+    const battle = createFixtureBattle(input);
+    if (checkpointFrame === undefined) return battle.run();
+    battle.advance(checkpointFrame);
+    const checkpoint = battle.save();
+    const expected = battle.run();
+    battle.restore(checkpoint);
+    expect(battle.run()).toEqual(expected);
+    battle.release(checkpoint);
+    return expected;
+  }
   return simulate({
     scenario,
     endFrame,
-    elementalInflictionDocument: elementalAttachments,
-    compoundStatusFactories,
-    spellInflictionSettings: skillSettings,
-    criticalSamples: { nextCriticalSample: () => 1 },
-    resolveNonRandomRuntimeSnapshot: () => ({
-      runtimeExtensionMultiplier: 1,
-      appliesIgniteDamageMultiplier: false,
-      appliesPhysicalInflictionDamageMultiplier: false,
-    }),
     options: {
       index: {
         ...gameDataRepository,

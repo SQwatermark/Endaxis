@@ -1,5 +1,5 @@
 import { openProject } from '../../../../src/application/openProject';
-import { createEditorSimulationService } from '../../../../src/application/simulation/editorSimulationService';
+import { createNodeSimulation } from '../../../../src/application/simulation/nodeSimulation';
 import { createEmptyProject } from '../../../../src/core/project/createProject';
 import {
   getProjectDefinitionLibrary,
@@ -50,7 +50,7 @@ async function replay(input: string) {
     getProjectDefinitionLibrary(project),
   );
   const equipment = capturePublishedEquipment(repository);
-  const service = createEditorSimulationService(repository);
+  const service = createNodeSimulation(repository);
   const results: Replay[] = [];
   for (const scenario of project.scenarios) {
     const row: Replay = { id: scenario.id, name: scenario.name, events: [], issues: [] };

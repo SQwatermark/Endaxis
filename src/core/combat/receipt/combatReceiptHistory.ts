@@ -45,10 +45,11 @@ function snapshotReceipt(
 }
 
 /** 接管结构化克隆得到的回执。引用和 data 只含标量，仅计算明细需要递归冻结。 */
-function freezeReceivedReceipt(entry: CombatReceiptEntry) {
+export function freezeReceivedReceipt(entry: CombatReceiptEntry) {
   if (entry.subject) Object.freeze(entry.subject);
   if (entry.producedBy) Object.freeze(entry.producedBy);
   if (entry.runtimeSource) Object.freeze(entry.runtimeSource);
+  if (entry.damageTags) Object.freeze(entry.damageTags);
   if (entry.data) Object.freeze(entry.data);
   if (entry.buffDamageEffects) freezeDetail(entry.buffDamageEffects, false);
   if (entry.buffAttributeEffects) freezeDetail(entry.buffAttributeEffects, false);

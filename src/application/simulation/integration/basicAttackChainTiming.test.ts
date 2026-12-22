@@ -1,3 +1,4 @@
+import { createNodeSimulation } from '../nodeSimulation';
 import { createTestTrack } from '../../../core/project/fixtures/track';
 import { describe, expect, it } from 'vitest';
 
@@ -6,13 +7,13 @@ import { createEmptyScenario } from '../../../core/project/createProject';
 import { lifeng, perlica } from '../../../data/operators';
 import * as operators from '../../../data/operators';
 import { gameDataRepository } from '../../../data/gameDataRepository';
-import { skillSettings } from '../../../data/combat/skillSettings';
+
 import {
   groupPlacedSkillSequence,
   placeSkillGroup,
   placeLibrarySkillGroup,
 } from '../../editor/skillGroupPlacement';
-import { ScenarioSimulationService } from '../scenarioSimulationService';
+
 import { resolveCompactSkillSelection } from '../../../ui/timeline/library/compactSkillSelection';
 import { SkillPlacementTransaction } from '../../../ui/timeline/interaction/skillPlacementTransaction';
 import { createScenarioEditorSession } from '../../../test/scenarioEditorSession';
@@ -22,16 +23,7 @@ import {
   projectTimelineHitReceipts,
 } from '../../../ui/timeline/results/timelineHitEffects';
 
-const service = new ScenarioSimulationService({
-  index: gameDataRepository,
-  spellInflictionSettings: skillSettings,
-  resources: {
-    sharedSpGain: { baseGainEfficiency: 1 },
-    spRecoveryPauseDuration: 1.5,
-    ultimateEnergySystemUnlocked: true,
-    normalSkillUltimateEnergy: { selfGainPerSp: 0.065, otherGainPerSp: 0.065 },
-  },
-});
+const service = createNodeSimulation(gameDataRepository);
 
 function createChain(operator: OperatorDefinition) {
   const scenario = createEmptyScenario(`chain:${operator.slug}`, '正式模拟普攻接续边界');

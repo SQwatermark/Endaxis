@@ -10,6 +10,7 @@
 
 ```sh
 npm ci
+rustup target add wasm32-unknown-unknown
 npm run dev
 ```
 
@@ -46,7 +47,7 @@ GitHub Actions 在 Linux 和 Windows 上从锁文件安装，依次检查应用�
 
 界面修改必须在浏览器检查实际操作、文字、主题、缩放和布局。模拟修改除总伤外还应核对命中、资源、状态和事件顺序；恢复修改使用[切面检查工具](../../tools/performance/README.md)。
 
-[独立战斗内核实验](../../tools/wasm-battle/README.md)单独构建 Rust/Wasm，并与正式 TS 模拟器对照。日常开发和网页构建无需安装 Rust。
+启动、构建和模拟测试会自动编译[战斗内核](../../packages/battle-kernel/README.md)。请先安装 Rust 和 Cargo，CI 使用 Rust 1.87.0。
 
 ## 构建与静态部署
 

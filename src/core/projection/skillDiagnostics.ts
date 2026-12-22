@@ -1,7 +1,6 @@
 import { requireIdentity } from './receiptFields';
-import { skillInputIssues, type SkillInputIssue } from '../combat/skills/combatInputExecution';
+import { skillInputIssues, type SkillInputIssue } from './skillInputIssues';
 import type { CombatReceiptEntry } from '../combat/receipt/combatReceipt';
-import type { ComboWindowConsumeFailure } from '../combat/skills/comboWindowRuntime';
 
 export type SkillAvailabilityDiagnosticReason =
   | 'resourceUnavailable'
@@ -11,7 +10,8 @@ export type SkillAvailabilityDiagnosticReason =
   | 'controlSwitchInUnavailable'
   | 'skillLocked';
 export type SkillExecutionDiagnosticReason = 'costPaymentRejected';
-export type ComboWindowDiagnosticReason = ComboWindowConsumeFailure;
+export type ComboWindowDiagnosticReason =
+  'windowMissing' | 'releaseOrderMismatch' | 'skillStageMismatch' | 'comboLocked';
 
 interface SkillDiagnostic<Reason extends string> {
   readonly frame: number;

@@ -1,9 +1,11 @@
+import { restoreAndAdvance } from '../testSupport/battleFixture';
+import { createNodeSimulation, createNodeBattle } from '../nodeSimulation';
 import { createTestTrack } from '../../../core/project/fixtures/track';
 import { expect, it } from 'vitest';
 import { createEmptyScenario } from '../../../core/project/createProject';
 import { firstScenarioEnemy } from '../../../core/project/level';
 import { gameDataRepository } from '../../../data/gameDataRepository';
-import { createScenarioSimulationService } from '../createScenarioSimulationService';
+
 function hitScenario(operatorSlug: string, skillGroupKey: string, skillKey: string) {
   const scenario = createEmptyScenario('hit-identity', 'hit-identity');
   scenario.tracks[0] = createTestTrack('operator', operatorSlug, {
@@ -24,7 +26,7 @@ function hitScenario(operatorSlug: string, skillGroupKey: string, skillKey: stri
 
 it('技能直接命中按来源图身份分别覆盖暴击和不暴击，平移不改变身份', async () => {
   const scenario = hitScenario('perlica', 'basicAttack', 'chr_0004_pelica_attack1');
-  const service = createScenarioSimulationService(gameDataRepository);
+  const service = createNodeSimulation(gameDataRepository);
   const run = () => service.simulate(scenario, 120);
   const initialRun = await run();
   const first = initialRun.receiptEntries.find(
@@ -59,7 +61,7 @@ it.each([true, { stagger: 0 }, { stagger: 30 }] as const)(
     const first = firstScenarioEnemy(scenario);
     const second = { ...structuredClone(first), id: 'enemy:second' };
     scenario.level = { kind: 'multiEnemies', enemies: [first, second] };
-    const service = createScenarioSimulationService(gameDataRepository);
+    const service = createNodeSimulation(gameDataRepository);
     const baseline = (await service.simulate(scenario, 120)).receiptEntries;
     const hits = baseline.filter(e => e.event === 'DamageApplied' && e.data?.canBreakWeakness);
     expect(hits.map(e => e.targetId)).toEqual(expect.arrayContaining([first.id, second.id]));
@@ -67,12 +69,11 @@ it.each([true, { stagger: 0 }, { stagger: 30 }] as const)(
     const identity = markedHit.data!.hitIdentity;
     expect(typeof identity).toBe('string');
     scenario.battle.hitWeaknessBreaks = { [String(identity)]: mark };
-    const session = service.createCombatSession(scenario);
-    session.advanceToFrame(markedHit.frame - 1);
-    const resumed = session.fork(session.runtime.save());
-    for (const run of [session, resumed]) run.advanceToFrame(120);
+    const session = createNodeBattle(gameDataRepository, scenario);
+    session.advance(markedHit.frame - 1);
+    const uninterrupted = restoreAndAdvance(session, 120);
     const entries = session.collectResult().receiptEntries;
-    expect(resumed.collectResult().receiptEntries).toEqual(entries);
+    expect(uninterrupted.receiptEntries).toEqual(entries);
     expect(entries.filter(e => e.data?.breaksWeakness)).toEqual([
       expect.objectContaining({
         event: 'DamageApplied',

@@ -1,3 +1,5 @@
+import { restoreAndAdvance } from '../testSupport/battleFixture';
+import { createNodeBattle } from '../nodeSimulation';
 import { projectCountShieldTimeline } from '../../../core/projection/countShieldTimeline';
 import { skillFixture } from '../../../test/skillFixture';
 import { describe, expect, it } from 'vitest';
@@ -5,7 +7,7 @@ import { createDefinitionEnemyDocument } from '../../editor/enemyEditorCommands'
 import { generatedEnemyDefinitions } from '../../../data/enemies/generated/index.generated';
 import { firstScenarioEnemy } from '../../../core/project/level';
 import { createTimelineSampleScenario } from '../../../ui/timeline/timelineSampleScenario';
-import { createScenarioSimulationService } from '../createScenarioSimulationService';
+
 import { gameDataRepository } from '../../../data/gameDataRepository';
 
 function shieldScenario() {
@@ -37,8 +39,8 @@ describe('敌人出生次数盾', () => {
   it('原生出生图挂盾、受击扣次数，切面恢复保持一致', () => {
     const scenario = shieldScenario();
     const session =
-      createScenarioSimulationService(gameDataRepository).createCombatSession(scenario);
-    session.advanceToFrame(80);
+      createNodeBattle(gameDataRepository, scenario);
+    session.advance(80);
     const before = session.collectResult().receiptEntries;
 
     expect(before.some(e => e.event === 'CountShieldUiChanged' && e.data?.current === 2)).toBe(
@@ -47,10 +49,8 @@ describe('敌人出生次数盾', () => {
     expect(before.some(e => e.event === 'CountShieldUiChanged' && e.data?.current === 1)).toBe(
       true,
     );
-    const restored = session.fork(session.runtime.save());
-    session.advanceToFrame(330);
-    restored.advanceToFrame(330);
-    expect(restored.collectResult().receiptEntries).toEqual(session.collectResult().receiptEntries);
+    const uninterrupted = restoreAndAdvance(session, 330);
+    expect(uninterrupted.receiptEntries).toEqual(session.collectResult().receiptEntries);
     const hits = session.collectResult().receiptEntries.filter(e => e.event === 'DamageApplied');
     expect(hits.filter(e => e.frame < 120).every(e => e.data?.actualDamage === 0)).toBe(true);
     expect(hits.some(e => e.frame >= 240 && Number(e.data?.actualDamage) > 0)).toBe(true);
@@ -120,12 +120,10 @@ describe('敌人出生次数盾', () => {
       },
     });
     const session =
-      createScenarioSimulationService(gameDataRepository).createCombatSession(scenario);
-    session.advanceToFrame(15);
-    const branch = session.fork(session.runtime.save());
-    session.advanceToFrame(90);
-    branch.advanceToFrame(90);
-    expect(branch.collectResult().receiptEntries).toEqual(session.collectResult().receiptEntries);
+      createNodeBattle(gameDataRepository, scenario);
+    session.advance(15);
+    const uninterrupted = restoreAndAdvance(session, 90);
+    expect(uninterrupted.receiptEntries).toEqual(session.collectResult().receiptEntries);
     const entries = session.collectResult().receiptEntries;
     expect(
       entries
@@ -146,8 +144,8 @@ describe('敌人出生次数盾', () => {
     const config = firstScenarioEnemy(scenario).enemy.birthEffects!;
     config.enabledBuffs = [];
     const session =
-      createScenarioSimulationService(gameDataRepository).createCombatSession(scenario);
-    session.advanceToFrame(90);
+      createNodeBattle(gameDataRepository, scenario);
+    session.advance(90);
     const entries = session.collectResult().receiptEntries;
     expect(projectCountShieldTimeline(entries, 90)).toEqual([]);
     expect(entries.some(e => e.event === 'DamageApplied' && Number(e.data?.actualDamage) > 0)).toBe(

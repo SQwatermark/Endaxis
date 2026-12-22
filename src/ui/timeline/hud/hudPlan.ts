@@ -1,4 +1,4 @@
-import type { ScenarioSimulationRun } from '@/application/simulation/scenarioSimulationService';
+import type { ScenarioSimulationRun } from '@/application/simulation/editorSimulation';
 import { PROJECT_FPS, type ScenarioDocument } from '@/core/project/schema';
 import { markersOfKind } from '@/core/project/scenarioMarkers';
 import {

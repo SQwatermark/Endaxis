@@ -1,8 +1,5 @@
 /** 从条件图提取可说明的限制，不参与条件执行。 */
-import {
-  conditionInputExpression,
-  type CompiledConditionInput,
-} from '../../compiler/compiledGraphData';
+import { conditionInputExpression, type CompiledConditionInput } from '../../compiler/compiledGraphData';
 import { rootActionSteps } from '../../compiler/actionProgramInspection';
 import type { ResolvedActionSequence } from '../../compiler/combatProgram';
 import type { BuffConditionSummary } from '../receipt/combatReceipt';

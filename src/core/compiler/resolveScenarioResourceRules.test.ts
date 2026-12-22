@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { CombatOperatorProgram } from '../combat/runtime/combatRuntimeProgram';
+import type { CombatOperatorProgram } from './scenarioProgram';
 import type { ResolvedOperatorPanel } from './resolveOperatorPanel';
 import { createDefaultOperatorInstance } from '../../application/editor/loadoutBuildFactory';
 import { perlica } from '../../data/operators/perlica.generated';

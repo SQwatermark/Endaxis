@@ -4,14 +4,10 @@
  */
 import type { RuntimeTargetRef } from '../../game-data/logicalAbilityEntity';
 import type { DamageTag } from '../../game-data/operatorDefinition';
-import type {
-  ActionValueCalculation,
-  AppliedDamageModifier,
-  CombatObjectRef,
-} from '../state/foundationState';
+import type { ActionValueCalculation, AppliedDamageModifier, CombatObjectRef } from './combatFacts';
 import { CombatReceiptHistory, type CombatReceiptView } from './combatReceiptHistory';
 import { HitIdentityIndex } from './hitIdentity';
-export type { CombatObjectRef } from '../state/foundationState';
+export type { CombatObjectRef } from './combatFacts';
 export type CombatReceiptValue = boolean | number | string | null;
 
 /** Buff 在该时点已经解析的属性槽修正，不包含条件伤害规则或来源链。 */
@@ -69,18 +65,8 @@ export interface CombatReceiptEntry {
 /** take 只接管本次新建的标量 data。嵌套的来源和计算明细仍按快照隔离。 */
 export type ReceiptDataOwnership = 'copy' | 'take';
 
-/** 运行时追加事实的最小端口，投影层只读取其最终结果。 */
-export interface CombatReceiptSink {
-  record(entry: Omit<CombatReceiptEntry, 'sequence'>, dataOwnership?: ReceiptDataOwnership): void;
-  nextHitIdentity?(
-    producer: CombatObjectRef | undefined,
-    ownerId: string,
-    targetId: string,
-  ): string | undefined;
-}
-
 /** 稳定且仅追加的事实记录；本地化与展示均属于投影。 */
-export class CombatReceiptCollector implements CombatReceiptSink {
+export class CombatReceiptCollector {
   readonly #hitIdentities = new HitIdentityIndex();
   nextHitIdentity(
     producer: CombatObjectRef | undefined,

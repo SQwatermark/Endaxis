@@ -1,19 +1,18 @@
+import { simulateFixture } from '../testSupport/battleFixture';
 import { firstScenarioEnemy } from '../../../core/project/level';
 import { projectPhysicalStatusDisplay } from '../../../ui/timeline/results/physicalStatusDisplay';
 import { projectTimelineEffects } from '../../../core/projection/enemyEffectViz';
 import { layoutEnemyEffects } from '../../../ui/timeline/results/enemyDamageHitLayout';
 import { describe, expect, it } from 'vitest';
 
-import { ExplicitCriticalSampleSource } from '../../../core/combat/random/criticalSampleSource';
 import { createEmptyScenario } from '../../../core/project/createProject';
 import type { ScenarioDocument, TrackDocument } from '../../../core/project/schema';
 import { gameDataRepository } from '../../../data/gameDataRepository';
 import { perlica as perlicaGeneratedOperator } from '../../../data/operators/perlica.generated';
 import { pogranichnik as pogranichnikGeneratedOperator } from '../../../data/operators/pogranichnik.generated';
 import { liino } from '../../../data/operators/liino.generated';
-import { elementalAttachments } from '../../../data/buffs/elementalAttachments';
+
 import { placeSkillGroup } from '../../editor/skillGroupPlacement';
-import { runStandardPlayerDamageScenarioSimulation } from '../runStandardPlayerDamageScenarioSimulation';
 
 const CANONICAL_GEAR_SLUG = 'item_equip_t4_suit_burst01_edc_02';
 
@@ -97,9 +96,8 @@ describe('generated gear production integration', () => {
         }).scenario;
       }
 
-      const result = runStandardPlayerDamageScenarioSimulation({
-        scenario: placed,
-        options: {
+      const result = simulateFixture({scenario: placed,
+options: {
           index: gameDataRepository,
           resources: {
             sharedSpGain: { baseGainEfficiency: 1 },
@@ -108,15 +106,7 @@ describe('generated gear production integration', () => {
             normalSkillUltimateEnergy: { selfGainPerSp: 0.065, otherGainPerSp: 0.065 },
           },
         },
-        endFrame,
-        criticalSamples: new ExplicitCriticalSampleSource(Array.from({ length: 200 }, () => 1)),
-        elementalInflictionDocument: elementalAttachments,
-        resolveNonRandomRuntimeSnapshot: () => ({
-          runtimeExtensionMultiplier: 1,
-          appliesIgniteDamageMultiplier: false,
-          appliesPhysicalInflictionDamageMultiplier: false,
-        }),
-      });
+endFrame});
 
       expect(
         result.receiptEntries.filter(
@@ -204,9 +194,8 @@ describe('generated gear production integration', () => {
       }).scenario;
     }
 
-    const result = runStandardPlayerDamageScenarioSimulation({
-      scenario: placed,
-      options: {
+    const result = simulateFixture({scenario: placed,
+options: {
         index: gameDataRepository,
         resources: {
           sharedSpGain: { baseGainEfficiency: 1 },
@@ -215,15 +204,7 @@ describe('generated gear production integration', () => {
           normalSkillUltimateEnergy: { selfGainPerSp: 0.065, otherGainPerSp: 0.065 },
         },
       },
-      endFrame: 260,
-      criticalSamples: new ExplicitCriticalSampleSource(Array.from({ length: 40 }, () => 1)),
-      elementalInflictionDocument: elementalAttachments,
-      resolveNonRandomRuntimeSnapshot: () => ({
-        runtimeExtensionMultiplier: 1,
-        appliesIgniteDamageMultiplier: false,
-        appliesPhysicalInflictionDamageMultiplier: false,
-      }),
-    });
+endFrame: 260});
     const setProcDamage = result.receiptEntries.filter(
       entry =>
         entry.event === 'DamageApplied' &&
@@ -296,9 +277,8 @@ describe('generated gear production integration', () => {
       }).scenario;
     }
 
-    const result = runStandardPlayerDamageScenarioSimulation({
-      scenario: placed,
-      options: {
+    const result = simulateFixture({scenario: placed,
+options: {
         index: gameDataRepository,
         resources: {
           sharedSpGain: { baseGainEfficiency: 1 },
@@ -307,15 +287,7 @@ describe('generated gear production integration', () => {
           normalSkillUltimateEnergy: { selfGainPerSp: 0.065, otherGainPerSp: 0.065 },
         },
       },
-      endFrame: 260,
-      criticalSamples: new ExplicitCriticalSampleSource(Array.from({ length: 40 }, () => 1)),
-      elementalInflictionDocument: elementalAttachments,
-      resolveNonRandomRuntimeSnapshot: () => ({
-        runtimeExtensionMultiplier: 1,
-        appliesIgniteDamageMultiplier: false,
-        appliesPhysicalInflictionDamageMultiplier: false,
-      }),
-    });
+endFrame: 260});
 
     const physical = projectPhysicalStatusDisplay(
       result.receiptEntries,
@@ -362,9 +334,8 @@ function runWithGear(gearSlug: string, damageTraitLevel: number) {
     ids: { allocate: (kind: string) => `${kind}:generated-gear:${++nextCastId}` },
   }).scenario;
 
-  return runStandardPlayerDamageScenarioSimulation({
-    scenario: placed,
-    options: {
+  return simulateFixture({scenario: placed,
+options: {
       index: gameDataRepository,
       resources: {
         sharedSpGain: { baseGainEfficiency: 1 },
@@ -373,14 +344,7 @@ function runWithGear(gearSlug: string, damageTraitLevel: number) {
         normalSkillUltimateEnergy: { selfGainPerSp: 0.065, otherGainPerSp: 0.065 },
       },
     },
-    endFrame: 100,
-    criticalSamples: new ExplicitCriticalSampleSource(Array.from({ length: 20 }, () => 1)),
-    resolveNonRandomRuntimeSnapshot: () => ({
-      runtimeExtensionMultiplier: 1,
-      appliesIgniteDamageMultiplier: false,
-      appliesPhysicalInflictionDamageMultiplier: false,
-    }),
-  });
+endFrame: 100});
 }
 
 function createScenarioWithGear(

@@ -1,3 +1,5 @@
+import { restoreAndAdvance } from '../testSupport/battleFixture';
+import { createNodeBattle } from '../nodeSimulation';
 import { describe, expect, it } from 'vitest';
 import { createEmptyScenario } from '../../../core/project/createProject';
 import { createTestTrack } from '../../../core/project/fixtures/track';
@@ -11,11 +13,9 @@ import {
   projectTimelineHitDetailEntries,
 } from '../../../ui/timeline/results/timelineHitEffects';
 import { placeSkillGroup } from '../../editor/skillGroupPlacement';
-import { createScenarioSimulationService } from '../createScenarioSimulationService';
 
 const operator = gameDataRepository.getOperator('mimino')!;
 const weapon = gameDataRepository.getWeapon('wpn_pistol_0013')!;
-const service = createScenarioSimulationService(gameDataRepository);
 
 function place(group: 'battleSkill' | 'basicAttack') {
   const scenario = createEmptyScenario('mimino', '米米诺');
@@ -48,13 +48,11 @@ function place(group: 'battleSkill' | 'basicAttack') {
 describe('米米诺与明日之星', () => {
   it('守备单元命中后替换战技，区域肃清给全队提供持续增益，恢复发射中的切面不丢落点', () => {
     const scenario = place('battleSkill');
-    const session = service.createCombatSession(scenario);
-    session.advanceToFrame(18);
-    const restored = session.fork(session.runtime.save());
-    session.advanceToFrame(175);
-    restored.advanceToFrame(175);
+    const session = createNodeBattle(gameDataRepository, scenario);
+    session.advance(18);
+    const uninterrupted = restoreAndAdvance(session, 175);
     const entries = session.collectResult().receiptEntries;
-    expect(restored.collectResult().receiptEntries).toEqual(entries);
+    expect(uninterrupted.receiptEntries).toEqual(entries);
     expect(entries.filter(x => x.event === 'SpChanged').map(x => x.data?.actualValue)).toEqual([
       -100, 50, -50,
     ]);
@@ -102,13 +100,11 @@ describe('米米诺与明日之星', () => {
       const first = firstScenarioEnemy(scenario);
       first.enemy.lifecycle = { spawnFrame, presenceChanges: [] };
       scenario.level = { kind: 'multiEnemies', enemies: [first] };
-      const session = service.createCombatSession(scenario);
-      session.advanceToFrame(25);
-      const restored = session.fork(session.runtime.save());
-      session.advanceToFrame(200);
-      restored.advanceToFrame(200);
+      const session = createNodeBattle(gameDataRepository, scenario);
+      session.advance(25);
+      const uninterrupted = restoreAndAdvance(session, 200);
       const entries = session.collectResult().receiptEntries;
-      expect(restored.collectResult().receiptEntries).toEqual(entries);
+      expect(uninterrupted.receiptEntries).toEqual(entries);
       // 第 28 帧落地，落地技能前 30 帧按双倍速推进，故第 43 帧爆炸。
       const applied = (id: string) =>
         entries.filter(e => e.event === 'BuffApplied' && e.data?.buffId === id);
@@ -164,8 +160,8 @@ describe('米米诺与明日之星', () => {
         },
       },
     );
-    const session = service.createCombatSession(scenario);
-    session.advanceToFrame(650);
+    const session = createNodeBattle(gameDataRepository, scenario);
+    session.advance(650);
     const entries = session.collectResult().receiptEntries;
     expect(
       entries
@@ -243,8 +239,8 @@ describe('米米诺与明日之星', () => {
   });
 
   it('五段普攻共命中八次，主控重击先结算 16 点失衡再结算生命伤害', () => {
-    const session = service.createCombatSession(place('basicAttack'));
-    session.advanceToFrame(120);
+    const session = createNodeBattle(gameDataRepository, place('basicAttack'));
+    session.advance(120);
     const entries = session
       .collectResult()
       .receiptEntries.filter(x => x.event === 'PoiseApplied' || x.event === 'DamageApplied');

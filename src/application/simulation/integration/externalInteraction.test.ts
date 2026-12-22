@@ -1,11 +1,11 @@
+import { createNodeBattle } from '../nodeSimulation';
 import { projectAbilityEntityCountStatus } from '../../../core/projection/abilityEntityCountStatus';
 import { operatorOwner, markersOfKind } from '../../../core/project/scenarioMarkers';
 import { expect, it } from 'vitest';
 import type { CombatReceiptEntry } from '../../../core/combat/receipt/combatReceipt';
 import { gameDataRepository } from '../../../data/gameDataRepository';
 import { createTimelineSampleScenario } from '../../../ui/timeline/timelineSampleScenario';
-import { createEditorSimulationService } from '../editorSimulationService';
-import { createScenarioSimulationService } from '../createScenarioSimulationService';
+import { createNodeSimulation } from '../nodeSimulation';
 
 function availablePickups(entries: Iterable<CombatReceiptEntry>, frame: number) {
   const active = new Map<string, { group: string; pickupFrame: number }>();
@@ -41,8 +41,8 @@ function scenarioFor(
   return scenario;
 }
 function simulate(scenario: ReturnType<typeof scenarioFor>, frame: number) {
-  const session = createScenarioSimulationService(gameDataRepository).createCombatSession(scenario);
-  session.advanceToFrame(frame);
+  const session = createNodeBattle(gameDataRepository, scenario);
+  session.advance(frame);
   return session.collectResult().receiptEntries;
 }
 it.each([
@@ -112,11 +112,14 @@ it.each([
     expect.objectContaining({ frame: 400, data: expect.objectContaining({ group: pickupGroup }) }),
   ]);
   expect(availablePickups(result, 425).size).toBe(drops.size - 1);
-  const session = createScenarioSimulationService(gameDataRepository).createCombatSession(scenario);
-  session.advanceToFrame(390);
-  const restored = session.fork(session.runtime.save());
-  restored.advanceToFrame(425);
-  expect(restored.collectResult().receiptEntries).toEqual(result);
+  const session = createNodeBattle(gameDataRepository, scenario);
+  session.advance(390);
+  const checkpoint=session.save();
+  session.advance(425);
+  session.restore(checkpoint);
+  session.advance(425);
+  expect(session.collectResult().receiptEntries).toEqual(result);
+  session.release(checkpoint);
   const id = result.find(e => e.event === 'PickupEntered')?.targetId;
   expect(id && drops.has(id)).toBe(true);
   expect(result.filter(e => e.event === 'AbilityEntityFinished')).toContainEqual(
@@ -157,7 +160,7 @@ it('艾尔黛拉的影子按实体计数，手动拾取一个或在可拾取首�
   const two = simulate(scenario, 150);
   expect(two.filter(e => e.event === 'PickupEntered').map(e => e.frame)).toEqual([120, 120]);
   expect(count(two, 150)).toBe(1);
-  const service = createEditorSimulationService(gameDataRepository);
+  const service = createNodeSimulation(gameDataRepository);
   const live = await service.simulate(scenario, 150);
   expect(live.receiptEntries).toEqual(two);
 

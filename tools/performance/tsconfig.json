@@ -1,6 +1,7 @@
 {
   "extends": "../../tsconfig.node.json",
-  "compilerOptions": { "noEmit": true, "incremental": false, "erasableSyntaxOnly": false },
+  "compilerOptions": {
+    "allowJs": true, "noEmit": true, "incremental": false, "erasableSyntaxOnly": false },
   "include": ["./*.ts"],
   "exclude": []
 }

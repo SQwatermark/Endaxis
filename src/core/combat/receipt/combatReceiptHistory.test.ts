@@ -9,6 +9,9 @@ it('命中标签随回执冻结，后续修改伤害包不改变既有命中分�
   damageTags.length = 0;
   expect(collector.entries[0]!.damageTags).toEqual(['comboSkill']);
   expect(Object.isFrozen(collector.entries[0]!.damageTags)).toBe(true);
+  const received = restoreCombatReceiptView(structuredClone(collector.entries), 'take');
+  expect(received.get(0)?.damageTags).toEqual(['comboSkill']);
+  expect(Object.isFrozen(received.get(0)?.damageTags)).toBe(true);
 });
 
 it('freezes nested skill multiplier provenance at the receipt boundary', () => {

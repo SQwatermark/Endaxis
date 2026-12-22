@@ -1,3 +1,6 @@
+import { restoreAndAdvance } from '../testSupport/battleFixture';
+import { createNodeBattle } from '../nodeSimulation';
+import { gameDataRepository } from '../../../data/gameDataRepository';
 import { createTestTrack } from '../../../core/project/fixtures/track';
 import { operatorOwner } from '../../../core/project/scenarioMarkers';
 import { expect, it } from 'vitest';
@@ -94,14 +97,12 @@ it.each([null, 0])('别礼开场普攻夹战技：切入帧 %s 决定旁路，�
     },
     placement: { startFrame: 100 },
   });
-  const original = createEditorSimulationService().createCombatSession(followup);
-  original.advanceToFrame(60);
-  const restored = original.fork(original.runtime.save());
-  original.advanceToFrame(220);
-  restored.advanceToFrame(220);
+  const original = createNodeBattle(gameDataRepository, followup);
+  original.advance(60);
+  const uninterrupted = restoreAndAdvance(original, 220);
   const full = original.collectResult();
   expect(
     full.receiptEntries.some(e => e.event === 'DamageApplied' && e.data?.castId === 'heavy'),
   ).toBe(true);
-  expect(restored.collectResult()).toEqual(full);
+  expect(uninterrupted).toEqual(full);
 });

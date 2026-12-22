@@ -1,14 +1,14 @@
+import { createNodeSimulation, createNodeBattle } from './nodeSimulation';
 import type { ScenarioDocument } from '../../core/project/schema';
 import { resolveContingencyContractBuffPresentation } from '../../ui/timeline/contingencyContractBuffPresentation';
 import { expect, it } from 'vitest';
-import { CombatAttributeSet } from '../../core/combat/attributes/combatAttributes';
 import { resolveScenarioBuildAttributes } from './scenarioBuildAttributes';
 import { gameDataRepository } from '../../data/gameDataRepository';
 import { createTimelineSampleScenario } from '../../ui/timeline/timelineSampleScenario';
 import { firstScenarioEnemy } from '../../core/project/level';
 import { CONTINGENCY_CONTRACT_MECHANIC_PREFIX } from '../../data/contingencyContract/contingencyContractAdapter';
 import { operatorDefinitions } from '../../data/operators';
-import { createScenarioSimulationService } from './createScenarioSimulationService';
+
 import { capturePublishedOperatorMetadata } from '../../ui/timeline/results/publishedOperatorMetadata';
 import { createCombatSources } from '../../ui/timeline/results/publishedBuffSource';
 import { getOperatorTalentName } from '../../ui/gameText';
@@ -16,7 +16,7 @@ import { getOperatorTalentName } from '../../ui/gameText';
 function attributesFor(scenario: ScenarioDocument) {
   return resolveScenarioBuildAttributes(
     scenario,
-    createScenarioSimulationService(gameDataRepository),
+    createNodeSimulation(gameDataRepository),
   );
 }
 
@@ -64,12 +64,11 @@ it('uses normal initialization and leaves frame-zero skill inputs pending', () =
   const cast = scenario.tracks[1]!.skillCasts[0]!;
   cast.placement.startFrame = 0;
   cast.presentation = { disabled: false };
-  const service = createScenarioSimulationService(gameDataRepository);
-  const { runtime: panel } = service.initializeCombat(scenario);
-  const normal = service.createInputCombatSession(scenario).runtime;
-  expect(panel.stateGraph.operators).toEqual(normal.readState().operators);
-  expect(panel.receipt.entries.some(entry => entry.event === 'SkillStarted')).toBe(false);
-  expect(panel.clock.frame).toBe(0);
+  const battle=createNodeBattle(gameDataRepository,scenario);
+  expect(battle.opening().operators).toEqual(attributesFor(scenario).operators);
+  expect(battle.receiptCount).toBe(0);
+  battle.advance(0);
+  expect(battle.readHistory().toArray().some(entry=>entry.event==='SkillStarted')).toBe(true);
   const original = attributesFor(scenario);
   scenario.tracks[1]!.skillCasts = [];
   expect(attributesFor(scenario)).toEqual(original);
@@ -236,14 +235,14 @@ it('applies enemy contracts without a selected operator', () => {
   const enemyId = firstScenarioEnemy(scenario).id;
   const panel = attributesFor(scenario);
   expect(panel.enemies.get(enemyId)?.PhysicalResistance).toBe(25);
-  const session =
-    createScenarioSimulationService(gameDataRepository).createInputCombatSession(scenario);
-  const check = (runtime: typeof session.runtime) => {
-    const enemy = runtime.readState().enemies.get(enemyId)!;
-    expect(new CombatAttributeSet(enemy.buffs!.attributes).get('PhysicalResistance')).toBe(25);
-  };
-  check(session.runtime);
-  check(session.fork(session.runtime.save()).runtime);
+  const battle=createNodeBattle(gameDataRepository,scenario);
+  expect(battle.opening().enemies.get(enemyId)?.PhysicalResistance).toBe(25);
+  battle.advance(0);
+  const cut=battle.save();
+  const uninterrupted=battle.run();
+  battle.restore(cut);
+  expect(battle.run()).toEqual(uninterrupted);
+  battle.release(cut);
 });
 
 it('retains the selected contract identity and native multiplier for panel details', () => {

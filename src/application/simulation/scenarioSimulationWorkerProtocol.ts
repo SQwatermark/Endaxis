@@ -1,8 +1,10 @@
 import type {
-  ScenarioSimulationService,
+  EditorSimulation,
   ScenarioSimulationRun,
   ScenarioSimulationPerformanceSample,
-} from './scenarioSimulationService';
+} from './editorSimulation';
+import type { TimelineChunk, TimelinePreviewPayload } from './timelinePreviewTransfer';
+import type { TimelineAnswer, TimelineCommand } from './timelineQueries';
 import type { ScenarioBuildAttributes } from './scenarioBuildAttributes';
 import type { ScenarioDocument } from '../../core/project/schema';
 import type { BattleInputRecording } from '../../core/input-recording/battleInputRecording';
@@ -16,8 +18,9 @@ import {
   restoreCombatReceiptView,
 } from '../../core/combat/receipt/combatReceiptHistory';
 import type { ScenarioSimulationGameData } from './scenarioSimulationGameData';
+import { RECEIPT_BATCH_SIZE, type SkillAnchorMove } from './scenarioSimulationInputs';
 
-export type SimulationPlan = Awaited<ReturnType<ScenarioSimulationService['planSkillChain']>>;
+export type SimulationPlan = Awaited<ReturnType<EditorSimulation['planSkillChain']>>;
 type TransferableScenarioSimulationRun = Omit<ScenarioSimulationRun, 'receiptHistory'>;
 type TransferableSimulationPlan =
   | Exclude<SimulationPlan, { readonly status: 'planned' }>
@@ -37,6 +40,8 @@ export interface SimulationWorkerRequest {
   readonly gameData?: ScenarioSimulationGameData;
   /** 在模拟推进前单独返回开场属性。 */
   readonly previewBuild?: boolean;
+  /** 编辑器只订阅绘制时间轴所需的事实，明细由对应的发布单独提供。 */
+  readonly timeline?: true;
   /** 仅在主线程仍持有该次预览的历史时提供。 */
   readonly receiptBaseId?: number;
   readonly scenario: ScenarioDocument;
@@ -48,6 +53,51 @@ export interface SimulationWorkerRequest {
     readonly extension?: RecursiveSkillChain;
   };
 }
+/** 拖动时只更新上次已经发布的方案。换仓库、试排和回放始终发送完整请求。 */
+export type SimulationWorkerInput =
+  | SimulationWorkerRequest
+  | (Pick<SimulationWorkerRequest, 'id' | 'revision' | 'endFrame' | 'timeline'> & {
+      readonly receiptBaseId: number;
+      readonly moves: readonly SkillAnchorMove[];
+    });
+
+export type EditorWorkerInput = SimulationWorkerInput | TimelineCommand;
+export type EditorWorkerMessage =
+  | SimulationWorkerMessage
+  | TimelineAnswer
+  | { readonly id: number; readonly timelineChunk: TimelineChunk }
+  | {
+      readonly id: number;
+      readonly ok: true;
+      readonly preview: TimelinePreviewPayload;
+      readonly samples: readonly ScenarioSimulationPerformanceSample[];
+    };
+
+export function resolveSimulationRequest(
+  input: SimulationWorkerInput,
+  previous?: { readonly id: number; readonly scenario: ScenarioDocument },
+): SimulationWorkerRequest {
+  if (!('moves' in input)) return input;
+  const { moves, ...request } = input;
+  if (previous?.id !== request.receiptBaseId) throw new Error('Missing simulation edit base');
+  const pending = new Map(moves.map(move => [move.castId, move.frame]));
+  const tracks: ScenarioDocument['tracks'] = [...previous.scenario.tracks];
+  for (const [slot, track] of tracks.entries()) {
+    if (!track || !track.skillCasts.some(cast => pending.has(cast.id))) continue;
+    tracks[slot] = {
+      ...track,
+      skillCasts: track.skillCasts.map(cast => {
+        const frame = pending.get(cast.id);
+        if (frame === undefined || cast.placement.startFrame === undefined) return cast;
+        pending.delete(cast.id);
+        return { ...cast, placement: { startFrame: frame } };
+      }),
+    };
+  }
+  if (pending.size) throw new Error('Unknown simulation edit anchor');
+  return { ...request, scenario: { ...previous.scenario, tracks } };
+}
+
 export type SimulationWorkerMessage =
   | { readonly id: number; readonly buildAttributes: ScenarioBuildAttributes }
   | {
@@ -65,9 +115,6 @@ export type SimulationWorkerResponse = {
   | { readonly ok: true; readonly recordedActions: RecordedPlayerActions }
   | { readonly ok: false; readonly message: string }
 );
-
-// 限制单次消息中需要主线程反序列化的回执数。短结果仍只发一次消息。
-const RECEIPT_BATCH_SIZE = 1024;
 
 /** 每批声明相同的共享前缀长度。最后一批与结果同行，接收方据此校验序号并一次发布。 */
 export function postSimulationResult(

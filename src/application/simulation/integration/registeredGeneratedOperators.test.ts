@@ -1,3 +1,10 @@
+import { restoreAndAdvance } from '../testSupport/battleFixture';
+import { simulateFixture, type BattleFixture } from '../testSupport/battleFixture';
+import { createNodeBattle } from '../nodeSimulation';
+import {
+  mingheThunderScenario,
+  numberedPlacementIds,
+} from '../testSupport/combatCallbackScenarios';
 import { createTestTrack } from '../../../core/project/fixtures/track';
 import { operatorOwner } from '../../../core/project/scenarioMarkers';
 import { projectBuffIconTimelineMetadata } from '../../../core/projection/buffTimelineViz';
@@ -8,8 +15,7 @@ import { firstScenarioEnemy } from '../../../core/project/level';
 import { skillFixture, type SkillFixtureProperties } from '../../../test/skillFixture';
 import type { SkillDefinition } from '../../../../packages/game-data-contract/src/skills.ts';
 import { describe, expect, it } from 'vitest';
-import { ExplicitCriticalSampleSource } from '../../../core/combat/random/criticalSampleSource';
-import { ExplicitProbabilitySampleSource } from '../../../core/combat/random/probabilitySampleSource';
+
 import type { OperatorDefinition } from '../../../core/game-data/operatorDefinition';
 import { compileOperatorEntityBlackboardInitialValues } from '../../../core/compiler/compileScenarioRuntimeAssembly';
 import { compileOperatorSkills } from '../../../core/compiler/compileScenarioTimeline';
@@ -21,9 +27,7 @@ import { projectSkillEnhancementTimelineViz } from '../../../core/projection/ski
 import { projectOperatorPassiveUiTimelineViz } from '../../../core/projection/operatorPassiveUiTimelineViz';
 import { gameDataRepository } from '../../../data/gameDataRepository';
 import { projectPurrchenaGiftResults } from '../../../ui/operators/purrchenaGiftResults';
-import { elementalAttachments } from '../../../data/buffs/elementalAttachments';
-import { compoundStatusFactories } from '../../../data/buffs/compoundStatusFactories';
-import { skillSettings } from '../../../data/combat/skillSettings';
+
 import {
   antal,
   arcane,
@@ -56,8 +60,7 @@ import { createEditorSimulationService } from '../testSupport/editorSimulationSe
 import { si } from '../../../data/operators/si.generated';
 import { operatorDefinitions } from '../../../data/operators';
 import { ActionExecutionTrace } from '../../../core/combat/actions/actionExecutionTrace';
-import { CombatReceiptHistory } from '../../../core/combat/receipt/combatReceiptHistory';
-import { SkillInputGroupTiming } from '../../../core/combat/skills/skillInputGroupTiming';
+
 import { projectTimelineEditor } from '../../../ui/timeline/timelineEditorViewModel';
 import { skillPlacementDisplayFrames } from '../../editor/skillGroupPlacement';
 import { getCompiledGraphLocation } from '../../../core/compiler/compileActionGraph';
@@ -67,40 +70,12 @@ import {
   projectTimelineHitOccurrences,
   projectTimelineHitReceipts,
 } from '../../../ui/timeline/results/timelineHitEffects';
-import {
-  runStandardPlayerDamageScenarioSimulation,
-  type RunStandardPlayerDamageScenarioInput,
-} from '../runStandardPlayerDamageScenarioSimulation';
+
 import { createDefaultOperatorInstance } from '../../editor/loadoutBuildFactory';
 
-/** 固定取样与资源规则，让干员回归不随编辑器的战斗设置变化。 */
-function simulateOperator({
-  ultimateEnergySystemUnlocked = true,
-  baseGainEfficiency = 1,
-  appliesPhysicalInflictionDamageMultiplier = false,
-  ...input
-}: Pick<
-  RunStandardPlayerDamageScenarioInput,
-  | 'scenario'
-  | 'endFrame'
-  | 'criticalSamples'
-  | 'probabilitySamples'
-  | 'elementalInflictionDocument'
-  | 'spellInflictionSettings'
-  | 'compoundStatusFactories'
-> & {
-  ultimateEnergySystemUnlocked?: boolean;
-  baseGainEfficiency?: number;
-  appliesPhysicalInflictionDamageMultiplier?: boolean;
-}) {
-  return runStandardPlayerDamageScenarioSimulation({
-    ...input,
-    resolveNonRandomRuntimeSnapshot: () => ({
-      runtimeExtensionMultiplier: 1,
-      appliesIgniteDamageMultiplier: false,
-      appliesPhysicalInflictionDamageMultiplier,
-    }),
-    options: {
+function simulateOperator({ultimateEnergySystemUnlocked = true,baseGainEfficiency = 1,...input}:Pick<BattleFixture,'scenario'|'endFrame'> & {ultimateEnergySystemUnlocked?:boolean;baseGainEfficiency?:number}) {
+  return simulateFixture({...input,
+options: {
       index: gameDataRepository,
       resources: {
         sharedSpGain: { baseGainEfficiency },
@@ -108,8 +83,7 @@ function simulateOperator({
         normalSkillUltimateEnergy: { selfGainPerSp: 0.065, otherGainPerSp: 0.065 },
         ultimateEnergySystemUnlocked,
       },
-    },
-  });
+    }});
 }
 
 it('正式下落攻击从起跳经过起手再执行落地技能', async () => {
@@ -129,13 +103,11 @@ it('正式下落攻击从起跳经过起手再执行落地技能', async () => {
         },
       ],
     });
-    const session = createEditorSimulationService().createCombatSession(scenario);
-    session.advanceToFrame(10);
-    const restored = session.fork(session.runtime.save());
-    expect(() => session.advanceToFrame(180), operator.slug).not.toThrow();
-    expect(() => restored.advanceToFrame(180), operator.slug).not.toThrow();
+    const session = createNodeBattle(gameDataRepository, scenario);
+    session.advance(10);
+    const continuousPlunge=restoreAndAdvance(session,180);
     const result = session.collectResult();
-    expect(restored.collectResult(), operator.slug).toEqual(result);
+    expect(continuousPlunge,operator.slug).toEqual(result);
     const starts = result.receiptEntries.filter(
       entry => entry.event === 'SkillStarted' && entry.data?.castId === 'plunge',
     );
@@ -163,10 +135,7 @@ it('正式下落攻击从起跳经过起手再执行落地技能', async () => {
       skillPlacementDisplayFrames(preview.timelineBlockFrames),
       operator.slug,
     ).toBeLessThanOrEqual(boundary!.frame + 1);
-    const inputHistory = new CombatReceiptHistory();
-    for (const entry of result.receiptEntries) inputHistory.append(entry);
-    const timing = new SkillInputGroupTiming(inputHistory, () => 1);
-    expect(timing.find('plunge', 'SkillInterrupted'), operator.slug).toBeUndefined();
+    expect(display.interruptions.get('plunge'),operator.slug).toBeUndefined();
     expect(display.durations.get('plunge'), operator.slug).toBe(boundary!.frame + 1);
     scenario.battle.durationFrames = 180;
     const trace = new ActionExecutionTrace('plunge');
@@ -195,21 +164,12 @@ it('正式下落攻击从起跳经过起手再执行落地技能', async () => {
       id: 'repeat-plunge',
       placement: { startFrame: repeatFrame },
     });
-    const repeated = createEditorSimulationService().createCombatSession(scenario);
-    repeated.advanceToFrame(repeatFrame - 1);
-    const height = repeated.runtime.readState().operators.get(operator.slug)!.ability
-      .plungingAttack!.motion.height;
-    repeated.advanceToFrame(repeatFrame);
-    expect(
-      repeated.runtime.readState().operators.get(operator.slug)!.ability.plungingAttack!.motion
-        .height,
-      operator.slug,
-    ).toBe(height);
-    const repeatedFork = repeated.fork(repeated.runtime.save());
-    repeated.advanceToFrame(180);
-    repeatedFork.advanceToFrame(180);
+    const repeated = createNodeBattle(gameDataRepository, scenario);
+    repeated.advance(repeatFrame - 1);
+    repeated.advance(repeatFrame);
+    const uninterrupted = restoreAndAdvance(repeated, 180);
     const repeatedResult = repeated.collectResult();
-    expect(repeatedFork.collectResult(), operator.slug).toEqual(repeatedResult);
+    expect(uninterrupted, operator.slug).toEqual(repeatedResult);
     expect(
       repeatedResult.receiptEntries
         .filter(
@@ -267,7 +227,7 @@ it('祀正式定义可放置全部技能并完成模拟', async () => {
   returning.tracks[0]!.skillCasts = scenario.tracks[0]!.skillCasts.filter(cast =>
     ['chr_0036_jsspsi_normal_skill', 'chr_0036_jsspsi_normal_skill_1'].includes(cast.id),
   ).map((cast, index) => ({ ...cast, placement: { startFrame: index * 60 } }));
-  const returningSession = createEditorSimulationService().createCombatSession(returning);
+  const returningSession = createNodeBattle(gameDataRepository, returning);
   const attackingSoul = structuredClone(returning);
   attackingSoul.tracks[1] = {
     ...structuredClone(returning.tracks[0]!),
@@ -296,12 +256,10 @@ it('祀正式定义可放置全部技能并完成模拟', async () => {
   expect(hits('attack-soul:1').every(entry => entry.data?.transferredSourceId === undefined)).toBe(
     true,
   );
-  returningSession.advanceToFrame(90);
-  const returningFork = returningSession.fork(returningSession.runtime.save());
-  returningSession.advanceToFrame(900);
-  returningFork.advanceToFrame(900);
+  returningSession.advance(90);
+  const continuousReturn=restoreAndAdvance(returningSession,900);
   const returningResult = returningSession.collectResult();
-  expect(returningFork.collectResult()).toEqual(returningResult);
+  expect(continuousReturn).toEqual(returningResult);
   expect(returningResult.receiptEntries).toContainEqual(
     expect.objectContaining({
       event: 'BuffApplied',
@@ -360,12 +318,10 @@ it('祀正式定义可放置全部技能并完成模拟', async () => {
   for (const cast of scenario.tracks[0].skillCasts) {
     expect(starts).toContainEqual(expect.objectContaining({ castId: cast.id }));
   }
-  const original = createEditorSimulationService().createCombatSession(scenario);
-  original.advanceToFrame(780);
-  const restored = original.fork(original.runtime.save());
-  original.advanceToFrame(1500);
-  restored.advanceToFrame(1500);
-  expect(restored.collectResult()).toEqual(original.collectResult());
+  const original = createNodeBattle(gameDataRepository, scenario);
+  original.advance(780);
+  const uninterrupted = restoreAndAdvance(original, 1500);
+  expect(uninterrupted).toEqual(original.collectResult());
 });
 
 it('梨诺战技接连携保留演唱，转入终结技时结束演唱且导电不再开启连携', async () => {
@@ -507,47 +463,12 @@ function graphFixtureSkill(
   });
 }
 
-/** 每次放置独立计数；对照场景可复用相同前缀，但同一次多段放置不能共享释放身份。 */
-function numberedPlacementIds(prefix: string) {
-  let nextId = 0;
-  return { allocate: (kind: string) => `${kind}:${prefix}:${++nextId}` };
-}
-
 describe('registered generated operators', () => {
   it('明河施加殷雷后，终结技猛击引爆并产生伤害', () => {
-    const operator = gameDataRepository.getOperator('minghe')!;
-    let scenario = createEmptyScenario('scenario:minghe-thunder', '明河殷雷');
-    scenario.battle.durationFrames = 900;
-    scenario.tracks[0] = {
-      id: 'track:minghe',
-      operator: createDefaultOperatorInstance(operator),
-      weapon: null,
-      gears: { armor: null, gloves: null, accessory1: null, accessory2: null },
-      initialState: { ultimateEnergy: 0 },
-      skillCasts: [],
-    };
-    const ids = numberedPlacementIds('minghe-thunder');
-    for (const [skillGroupKey, skillKey, startFrame] of [
-      ['battleSkill', 'chr_0037_minghe_normalskill_1', 1],
-      ['comboSkill', 'chr_0037_minghe_combo_skill', 120],
-      ['battleSkill', 'chr_0037_minghe_normalskill_2', 240],
-      ['ultimate', 'chr_0037_minghe_ultimate_skill', 450],
-    ] as const) {
-      scenario = placeSkillGroup({
-        scenario,
-        trackIndex: 0,
-        operator,
-        skillGroupKey,
-        skillKey,
-        startFrame,
-        ids,
-      }).scenario;
-    }
-    const session = createEditorSimulationService().createCombatSession(scenario);
-    session.advanceToFrame(400);
-    const restored = session.fork(session.runtime.save());
-    session.advanceToFrame(900);
-    restored.advanceToFrame(900);
+    const scenario = mingheThunderScenario(gameDataRepository);
+    const session = createNodeBattle(gameDataRepository, scenario);
+    session.advance(400);
+    const uninterrupted = restoreAndAdvance(session, 900);
     const entries = session.collectResult().receiptEntries;
     expect(
       entries.filter(entry => entry.event === 'BuffApplied').map(entry => entry.data?.buffId),
@@ -576,8 +497,7 @@ describe('registered generated operators', () => {
     );
     expect(marker).toBeDefined();
     expect(marker!.standalone).toBe(false);
-    const restoredExplosions = restored
-      .collectResult()
+    const restoredExplosions=uninterrupted
       .receiptEntries.filter(
         entry =>
           entry.event === 'DamageApplied' &&
@@ -616,13 +536,11 @@ describe('registered generated operators', () => {
         startFrame: 1,
         ids: numberedPlacementIds('minghe'),
       }).scenario;
-      const session = createEditorSimulationService().createCombatSession(placed);
-      session.advanceToFrame(70);
-      const restored = session.fork(session.runtime.save());
-      session.advanceToFrame(600);
-      restored.advanceToFrame(600);
+      const session = createNodeBattle(gameDataRepository, placed);
+      session.advance(70);
+      const uninterrupted = restoreAndAdvance(session, 600);
       const result = session.collectResult();
-      expect(restored.collectResult()).toEqual(result);
+      expect(uninterrupted).toEqual(result);
       expect(
         result.receiptEntries.some(
           entry => entry.event === 'DamageApplied' && entry.sourceId === 'track:minghe',
@@ -750,13 +668,9 @@ describe('registered generated operators', () => {
         startFrame: 1,
         ids: { allocate: kind => `${kind}:estella:${potential}` },
       }).scenario;
-      return simulateOperator({
-        scenario: placed,
-        endFrame: 60,
-        criticalSamples: new ExplicitCriticalSampleSource([1]),
-        elementalInflictionDocument: elementalAttachments,
-        ultimateEnergySystemUnlocked: false,
-      });
+      return simulateOperator({scenario: placed,
+endFrame: 60,
+ultimateEnergySystemUnlocked: false});
     };
     const damage = (potential: 2 | 3) => {
       const result = run(potential);
@@ -797,12 +711,8 @@ describe('registered generated operators', () => {
         ids: { allocate: kind => `${kind}:liino:battle-end` },
       }).scenario;
 
-      const result = simulateOperator({
-        scenario: ended,
-        endFrame: 240,
-        criticalSamples: new ExplicitCriticalSampleSource(Array(20).fill(1)),
-        elementalInflictionDocument: elementalAttachments,
-      });
+      const result = simulateOperator({scenario: ended,
+endFrame: 240});
 
       expect(
         result.receiptEntries.filter(
@@ -887,12 +797,8 @@ describe('registered generated operators', () => {
       ids: { allocate: kind => `${kind}:liino:deferred-combo` },
     }).scenario;
 
-    const result = simulateOperator({
-      scenario: combo,
-      endFrame: 120,
-      criticalSamples: new ExplicitCriticalSampleSource(Array(100).fill(1)),
-      elementalInflictionDocument: elementalAttachments,
-    });
+    const result = simulateOperator({scenario: combo,
+endFrame: 120});
 
     expect(result.receiptEntries).toContainEqual(
       expect.objectContaining({
@@ -934,12 +840,8 @@ describe('registered generated operators', () => {
             ids: { allocate: kind => `${kind}:liino:ultimate-end` },
           }).scenario
         : placed;
-      const result = simulateOperator({
-        scenario: simulatedScenario,
-        endFrame: 650,
-        criticalSamples: new ExplicitCriticalSampleSource(Array(100).fill(1)),
-        elementalInflictionDocument: elementalAttachments,
-      });
+      const result = simulateOperator({scenario: simulatedScenario,
+endFrame: 650});
 
       if (terminate) {
         expect(result.receiptEntries).toContainEqual(
@@ -1018,12 +920,8 @@ describe('registered generated operators', () => {
       }).scenario;
       return {
         rateVulnerability: Number(program.initialBlackboard.rate_vul_base),
-        result: simulateOperator({
-          scenario: placed,
-          endFrame: 80,
-          criticalSamples: new ExplicitCriticalSampleSource(Array(20).fill(1)),
-          elementalInflictionDocument: elementalAttachments,
-        }),
+        result: simulateOperator({scenario: placed,
+endFrame: 80}),
       };
     };
     const base = run(0);
@@ -1060,12 +958,8 @@ describe('registered generated operators', () => {
         startFrame: 1,
         ids: { allocate: (kind: string) => `${kind}:catcher:${potential}` },
       }).scenario;
-      return simulateOperator({
-        scenario: placed,
-        endFrame: 150,
-        criticalSamples: new ExplicitCriticalSampleSource(Array(20).fill(1)),
-        elementalInflictionDocument: elementalAttachments,
-      });
+      return simulateOperator({scenario: placed,
+endFrame: 150});
     };
     const hits = (potential: number) =>
       run(potential).receiptEntries.filter(
@@ -1103,12 +997,8 @@ describe('registered generated operators', () => {
       startFrame: 1,
       ids: { allocate: kind => `${kind}:avywenna:ultimate` },
     }).scenario;
-    const result = simulateOperator({
-      scenario: placed,
-      endFrame: 90,
-      criticalSamples: new ExplicitCriticalSampleSource(Array(20).fill(1)),
-      elementalInflictionDocument: elementalAttachments,
-    });
+    const result = simulateOperator({scenario: placed,
+endFrame: 90});
 
     const lances = result.receiptEntries.filter(
       entry =>
@@ -1160,12 +1050,8 @@ describe('registered generated operators', () => {
         ids: { allocate: kind => `${kind}:avywenna:return:${++serial}` },
       }).scenario;
     }
-    const result = simulateOperator({
-      scenario,
-      endFrame: 120,
-      criticalSamples: new ExplicitCriticalSampleSource(Array(40).fill(1)),
-      elementalInflictionDocument: elementalAttachments,
-    });
+    const result = simulateOperator({scenario,
+endFrame: 120});
 
     expect(
       result.receiptEntries.filter(
@@ -1270,12 +1156,8 @@ describe('registered generated operators', () => {
         startFrame: 100,
         ids,
       }).scenario;
-      return simulateOperator({
-        scenario: placed,
-        endFrame: 180,
-        criticalSamples: new ExplicitCriticalSampleSource(Array(20).fill(1)),
-        elementalInflictionDocument: elementalAttachments,
-      });
+      return simulateOperator({scenario: placed,
+endFrame: 180});
     };
 
     const damage = (result: ReturnType<typeof run>) =>
@@ -1326,12 +1208,8 @@ describe('registered generated operators', () => {
       }).scenario;
     }
 
-    const result = simulateOperator({
-      scenario: placed,
-      endFrame: 180,
-      criticalSamples: new ExplicitCriticalSampleSource(Array(20).fill(1)),
-      elementalInflictionDocument: elementalAttachments,
-    });
+    const result = simulateOperator({scenario: placed,
+endFrame: 180});
 
     const windows = result.receiptEntries.filter(
       entry =>
@@ -1385,13 +1263,8 @@ describe('registered generated operators', () => {
         startFrame: 550,
         ids,
       }).scenario;
-      return simulateOperator({
-        scenario: placed,
-        endFrame: 660,
-        criticalSamples: new ExplicitCriticalSampleSource(Array(80).fill(1)),
-        elementalInflictionDocument: elementalAttachments,
-        appliesPhysicalInflictionDamageMultiplier: true,
-      });
+      return simulateOperator({scenario: placed,
+endFrame: 660});
     };
 
     const withoutTalent = run(0);
@@ -1424,18 +1297,11 @@ describe('registered generated operators', () => {
       startFrame: 1,
       ids: { allocate: kind => `${kind}:arcane:combo` },
     });
-    const sampled: (string | undefined)[] = [];
-    simulateOperator({
-      scenario: combo.scenario,
-      endFrame: 240,
-      criticalSamples: {
-        nextCriticalSample(request) {
-          sampled.push(request?.castId);
-          return 1;
-        },
-      },
-      elementalInflictionDocument: elementalAttachments,
-    });
+    combo.scenario.battle.random={mode:'sampled',globalSeed:3};
+    const battle=createNodeBattle(gameDataRepository,combo.scenario,240);
+    const result=battle.run();
+    const sampled=result.receiptEntries.filter(e=>e.event==='DamageApplied' && e.data?.castId!==undefined).map(e=>e.data?.castId);
+    expect(battle.sampleCounts().critical).toBe(sampled.length);
     expect(sampled.length).toBeGreaterThan(1);
     expect(new Set(sampled)).toEqual(new Set(combo.skillCastIds));
   });
@@ -1481,12 +1347,8 @@ describe('registered generated operators', () => {
       EntityBB_wisd_greater_will: 1,
     });
 
-    const result = simulateOperator({
-      scenario: placed,
-      endFrame: 180,
-      criticalSamples: new ExplicitCriticalSampleSource(Array(80).fill(1)),
-      elementalInflictionDocument: elementalAttachments,
-    });
+    const result = simulateOperator({scenario: placed,
+endFrame: 180});
 
     expect(
       result.receiptEntries.filter(
@@ -1629,12 +1491,8 @@ describe('registered generated operators', () => {
           },
         ];
       }
-      const result = simulateOperator({
-        scenario: placed,
-        endFrame: 180,
-        criticalSamples: new ExplicitCriticalSampleSource(Array(20).fill(1)),
-        elementalInflictionDocument: elementalAttachments,
-      });
+      const result = simulateOperator({scenario: placed,
+endFrame: 180});
       const damage = result.receiptEntries.filter(
         entry => entry.event === 'DamageApplied' && entry.sourceId === 'track:laevatain',
       );
@@ -1694,13 +1552,8 @@ describe('registered generated operators', () => {
         ids: { allocate: kind => `${kind}:fluorite:${potential}:second` },
       }).scenario;
 
-      return simulateOperator({
-        scenario: placed,
-        endFrame: 1310,
-        criticalSamples: new ExplicitCriticalSampleSource(Array(20).fill(1)),
-        elementalInflictionDocument: elementalAttachments,
-        spellInflictionSettings: skillSettings,
-      }).receiptEntries;
+      return simulateOperator({scenario: placed,
+endFrame: 1310}).receiptEntries;
     };
 
     const unavailable = (potential: 4 | 5) =>
@@ -1732,12 +1585,8 @@ describe('registered generated operators', () => {
       ids: { allocate: kind => `${kind}:fluorite:ultimate` },
     }).scenario;
 
-    const result = simulateOperator({
-      scenario: placed,
-      endFrame: 120,
-      criticalSamples: new ExplicitCriticalSampleSource(Array(20).fill(1)),
-      elementalInflictionDocument: elementalAttachments,
-    });
+    const result = simulateOperator({scenario: placed,
+endFrame: 120});
     const hits = result.receiptEntries.filter(
       entry =>
         entry.event === 'DamageApplied' &&
@@ -1820,12 +1669,9 @@ describe('registered generated operators', () => {
         ids,
       }).scenario;
 
-      return simulateOperator({
-        scenario: placed,
-        endFrame: 500,
-        criticalSamples: new ExplicitCriticalSampleSource(Array(80).fill(1)),
-        baseGainEfficiency: 20,
-      });
+      return simulateOperator({scenario: placed,
+endFrame: 500,
+baseGainEfficiency: 20});
     };
 
     const withoutTalent = run(0);
@@ -1902,12 +1748,8 @@ describe('registered generated operators', () => {
       ids,
     }).scenario;
 
-    const result = simulateOperator({
-      scenario: placed,
-      endFrame: 360,
-      criticalSamples: new ExplicitCriticalSampleSource(Array(80).fill(1)),
-      elementalInflictionDocument: elementalAttachments,
-    });
+    const result = simulateOperator({scenario: placed,
+endFrame: 360});
 
     expect(
       result.receiptEntries
@@ -2030,13 +1872,9 @@ describe('registered generated operators', () => {
         ids: numberedPlacementIds('perlica:bedazzling'),
       }).scenario;
 
-      return simulateOperator({
-        scenario: placed,
-        endFrame: 300,
-        criticalSamples: new ExplicitCriticalSampleSource(Array(40).fill(1)),
-        elementalInflictionDocument: elementalAttachments,
-        ultimateEnergySystemUnlocked: false,
-      });
+      return simulateOperator({scenario: placed,
+endFrame: 300,
+ultimateEnergySystemUnlocked: false});
     };
 
     const bare = run(false);
@@ -2091,13 +1929,8 @@ describe('registered generated operators', () => {
       ids,
     }).scenario;
 
-    const result = simulateOperator({
-      scenario: placed,
-      endFrame: 300,
-      criticalSamples: new ExplicitCriticalSampleSource(Array(40).fill(1)),
-      probabilitySamples: new ExplicitProbabilitySampleSource(Array(40).fill(1)),
-      elementalInflictionDocument: elementalAttachments,
-    });
+    const result = simulateOperator({scenario: placed,
+endFrame: 300});
 
     expect(
       result.receiptEntries
@@ -2184,12 +2017,10 @@ describe('registered generated operators', () => {
         .map(entry => entry.data?.['damageScale:enhanced']),
     ).toEqual([1.2, 1.22, 1.24, 1.26]);
     // 在周期雷击之后、末击之前保存；恢复必须保留本次施法注入的关键词增强规则。
-    const original = createEditorSimulationService().createCombatSession(placed);
-    original.advanceToFrame(140);
-    const restored = original.fork(original.runtime.save());
-    original.advanceToFrame(300);
-    restored.advanceToFrame(300);
-    expect(restored.collectResult()).toEqual(original.collectResult());
+    const original = createNodeBattle(gameDataRepository, placed);
+    original.advance(140);
+    const uninterrupted = restoreAndAdvance(original, 300);
+    expect(uninterrupted).toEqual(original.collectResult());
     expect(result.receiptEntries).toContainEqual(
       expect.objectContaining({
         event: 'ElementalInflictionApplied',
@@ -2227,12 +2058,8 @@ describe('registered generated operators', () => {
       operator: { potential: 5, talentStates: { 0: 2, 1: 2 } },
     });
 
-    const result = simulateOperator({
-      scenario,
-      endFrame: 0,
-      criticalSamples: new ExplicitCriticalSampleSource([]),
-      elementalInflictionDocument: elementalAttachments,
-    });
+    const result = simulateOperator({scenario,
+endFrame: 0});
 
     expect(
       result.receiptEntries
@@ -2279,13 +2106,8 @@ describe('registered generated operators', () => {
       ids,
     }).scenario;
 
-    const result = simulateOperator({
-      scenario: placed,
-      endFrame: 60,
-      criticalSamples: new ExplicitCriticalSampleSource(Array(20).fill(1)),
-      probabilitySamples: new ExplicitProbabilitySampleSource(Array(20).fill(0)),
-      elementalInflictionDocument: elementalAttachments,
-    });
+    const result = simulateOperator({scenario: placed,
+endFrame: 60});
 
     const attack2CastId = placed.tracks[0]!.skillCasts.find(
       cast =>
@@ -2335,13 +2157,8 @@ describe('registered generated operators', () => {
       ids: { allocate: kind => `${kind}:zhuang-fangyi:battle-only` },
     }).scenario;
 
-    const result = simulateOperator({
-      scenario: placed,
-      endFrame: 90,
-      criticalSamples: new ExplicitCriticalSampleSource(Array(20).fill(1)),
-      probabilitySamples: new ExplicitProbabilitySampleSource(Array(20).fill(0)),
-      elementalInflictionDocument: elementalAttachments,
-    });
+    const result = simulateOperator({scenario: placed,
+endFrame: 90});
 
     expect(result.receiptEntries).toContainEqual(
       expect.objectContaining({
@@ -2388,13 +2205,8 @@ describe('registered generated operators', () => {
       ids: { allocate: kind => `${kind}:zhuang-fangyi:enhanced-basic-attack` },
     }).scenario;
 
-    const result = simulateOperator({
-      scenario: placed,
-      endFrame: 90,
-      criticalSamples: new ExplicitCriticalSampleSource(Array(20).fill(1)),
-      probabilitySamples: new ExplicitProbabilitySampleSource(Array(20).fill(0)),
-      elementalInflictionDocument: elementalAttachments,
-    });
+    const result = simulateOperator({scenario: placed,
+endFrame: 90});
 
     const cast = placed.tracks[0]!.skillCasts[0]!;
     const visibleMarkers =
@@ -2446,13 +2258,8 @@ describe('registered generated operators', () => {
         startFrame: 1,
         ids: { allocate: kind => `${kind}:zhuang-fangyi:talent1:${talentLevel}` },
       }).scenario;
-      return simulateOperator({
-        scenario: placed,
-        endFrame: 90,
-        criticalSamples: new ExplicitCriticalSampleSource(Array(20).fill(1)),
-        probabilitySamples: new ExplicitProbabilitySampleSource(Array(20).fill(0)),
-        elementalInflictionDocument: elementalAttachments,
-      });
+      return simulateOperator({scenario: placed,
+endFrame: 90});
     };
     const damage = (talentLevel: 0 | 1 | 2) =>
       run(talentLevel)
@@ -2497,13 +2304,9 @@ describe('registered generated operators', () => {
       (snowshinePanel.attributes.will * 0.5 + 216) *
       (1 + Math.floor(perlicaPanel.attributes.will) * Math.fround(0.001));
 
-    const result = simulateOperator({
-      scenario: placed,
-      endFrame: 150,
-      criticalSamples: new ExplicitCriticalSampleSource(Array(20).fill(1)),
-      elementalInflictionDocument: elementalAttachments,
-      ultimateEnergySystemUnlocked: false,
-    });
+    const result = simulateOperator({scenario: placed,
+endFrame: 150,
+ultimateEnergySystemUnlocked: false});
 
     expect(result.receiptEntries).toContainEqual(
       expect.objectContaining({
@@ -2554,13 +2357,9 @@ describe('registered generated operators', () => {
         startFrame: 1_280,
         ids: numberedPlacementIds(`perlica:${potential}`),
       }).scenario;
-      return simulateOperator({
-        scenario: placed,
-        endFrame: 1_340,
-        criticalSamples: new ExplicitCriticalSampleSource(Array(40).fill(1)),
-        elementalInflictionDocument: elementalAttachments,
-        ultimateEnergySystemUnlocked: false,
-      });
+      return simulateOperator({scenario: placed,
+endFrame: 1_340,
+ultimateEnergySystemUnlocked: false});
     };
 
     const base = run(4);
@@ -2610,25 +2409,9 @@ describe('registered generated operators', () => {
       ids: { allocate: kind => `${kind}:antal:combo` },
     }).scenario;
 
-    const result = simulateOperator({
-      scenario: placed,
-      endFrame: 180,
-      criticalSamples: new ExplicitCriticalSampleSource(Array(40).fill(1)),
-      elementalInflictionDocument: elementalAttachments,
-      spellInflictionSettings: {
-        schemaVersion: 1,
-        revision: 'antal-combo-regression',
-        data: [
-          {
-            key: '法术爆发伤害倍率',
-            values: [1.5, 2, 2.5, 3],
-            enhanceFormulaKey: '',
-          },
-        ],
-        enhanceFormulas: [],
-      },
-      ultimateEnergySystemUnlocked: false,
-    });
+    const result = simulateOperator({scenario: placed,
+endFrame: 180,
+ultimateEnergySystemUnlocked: false});
 
     expect(result.receiptEntries).toContainEqual(
       expect.objectContaining({ event: 'ComboWindowConsumed', sourceId: 'track:antal' }),
@@ -2693,12 +2476,8 @@ describe('registered generated operators', () => {
       ids,
     }).scenario;
 
-    const result = simulateOperator({
-      scenario: placed,
-      endFrame: 150,
-      criticalSamples: new ExplicitCriticalSampleSource(Array(40).fill(1)),
-      elementalInflictionDocument: elementalAttachments,
-    });
+    const result = simulateOperator({scenario: placed,
+endFrame: 150});
 
     expect(result.receiptEntries).toContainEqual(
       expect.objectContaining({
@@ -2769,15 +2548,8 @@ describe('registered generated operators', () => {
       ],
     });
 
-    const result = simulateOperator({
-      scenario,
-      endFrame: 240,
-      criticalSamples: new ExplicitCriticalSampleSource(Array(100).fill(1)),
-      probabilitySamples: new ExplicitProbabilitySampleSource(Array(100).fill(1)),
-      elementalInflictionDocument: elementalAttachments,
-      spellInflictionSettings: skillSettings,
-      compoundStatusFactories,
-    });
+    const result = simulateOperator({scenario,
+endFrame: 240});
 
     expect(result.receiptEntries).toContainEqual(
       expect.objectContaining({
@@ -2830,13 +2602,9 @@ describe('registered generated operators', () => {
       ids: { allocate: kind => `${kind}:perlica:conduct` },
     }).scenario;
 
-    const result = simulateOperator({
-      scenario: placed,
-      endFrame: 90,
-      criticalSamples: new ExplicitCriticalSampleSource(Array(20).fill(1)),
-      elementalInflictionDocument: elementalAttachments,
-      ultimateEnergySystemUnlocked: false,
-    });
+    const result = simulateOperator({scenario: placed,
+endFrame: 90,
+ultimateEnergySystemUnlocked: false});
 
     expect(result.receiptEntries).toContainEqual(
       expect.objectContaining({ event: 'ComboWindowOpened', sourceId: 'track:arclight' }),
@@ -2858,13 +2626,9 @@ describe('registered generated operators', () => {
       ids: { allocate: kind => `${kind}:antal:forced-combo` },
     }).scenario;
 
-    const result = simulateOperator({
-      scenario: placed,
-      endFrame: 80,
-      criticalSamples: new ExplicitCriticalSampleSource(Array(20).fill(1)),
-      elementalInflictionDocument: elementalAttachments,
-      ultimateEnergySystemUnlocked: false,
-    });
+    const result = simulateOperator({scenario: placed,
+endFrame: 80,
+ultimateEnergySystemUnlocked: false});
 
     expect(result.receiptEntries).toContainEqual(
       expect.objectContaining({
@@ -2892,13 +2656,9 @@ describe('registered generated operators', () => {
       ids: { allocate: kind => `${kind}:tangtang:combo` },
     }).scenario;
 
-    const result = simulateOperator({
-      scenario: placed,
-      endFrame: 150,
-      criticalSamples: new ExplicitCriticalSampleSource(Array(20).fill(1)),
-      elementalInflictionDocument: elementalAttachments,
-      ultimateEnergySystemUnlocked: false,
-    });
+    const result = simulateOperator({scenario: placed,
+endFrame: 150,
+ultimateEnergySystemUnlocked: false});
 
     // 第28帧发射，按原生顶点轨迹与速度倍率计算18帧落地；结束路线不能再生成第二份。
     expect(

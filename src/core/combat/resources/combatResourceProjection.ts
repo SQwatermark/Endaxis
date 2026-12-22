@@ -1,4 +1,4 @@
-import type { OperatorResourceSnapshot } from '../state/environmentState';
+import type { OperatorResourceSnapshot } from '../resources/combatResources';
 import type { GameplayTag } from '../tags/gameplayTags';
 import type { CombatResourceSnapshot } from './combatResources';
 

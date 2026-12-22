@@ -9,7 +9,6 @@ import {
   createNativePlungingAttackMotion,
 } from '../../data/combat/battleCommandMappingCatalog';
 import { GAMEPLAY_TAG_PREDEFINE } from '../../data/combat/gameplayTagPredefine.generated';
-import { timeDilationRuntimeConfig } from '../../data/combat/timeDilationConfig';
 import { skillInputTiming, skillSettingResources } from '../../data/combat/skillSettings';
 import { GAMEPLAY_MISC_SETTING } from '../../data/combat/movementSettingCatalog.generated';
 
@@ -51,8 +50,5 @@ export function standardCombatRules() {
       perfectDodge: battleCommandMappingConfig.attackCacheTimeInPerfectDodge,
     },
     plungingAttackMotion: createNativePlungingAttackMotion(),
-    timeDilation: {
-      config: timeDilationRuntimeConfig,
-    },
   };
 }

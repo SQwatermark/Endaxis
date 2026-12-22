@@ -2,7 +2,7 @@
  * 从已经完成养成补丁的技能程序和同一构筑面板解析干员资源规则。
  * 该阶段消除应用层手工复制终结技能量上限与回能效率的需要；共享规则仍由游戏规则装配层显式提供。
  */
-import type { CombatOperatorProgram } from '../combat/runtime/combatRuntimeProgram';
+import type { CombatOperatorProgram } from './scenarioProgram';
 import type { ResolvedOperatorResourceRules } from './compileScenarioResources';
 import type { OperatorDefinition } from '../game-data/operatorDefinition';
 import type { OperatorInstanceDocument } from '../project/schema';
