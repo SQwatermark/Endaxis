@@ -49,7 +49,7 @@ function collectMissingBindings(
       const readsTrigger = containsNamedTargetGroup(record.sequence, 'trigger', new WeakSet());
       if (
         (readsInputTarget || readsTrigger) &&
-        !Object.hasOwn(ABILITY_EVENT_ACTION_CONTEXT_BINDINGS,event)
+        !Object.hasOwn(ABILITY_EVENT_ACTION_CONTEXT_BINDINGS, event)
       ) {
         failures.push(
           `${path}: event '${event}' reads ${[

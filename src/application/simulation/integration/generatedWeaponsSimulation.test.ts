@@ -659,9 +659,10 @@ async function simulateWeapon(
       ids: { allocate: kind => `${kind}:generated-audit:${id++}` },
     }).scenario;
   }
-  return createNodeSimulation({ ...gameDataRepository,
-      ...repository,
-      getWeapon: slug => (slug === weapon.slug ? weapon : repository.getWeapon(slug)),
-      getOperator: slug => (slug === operator.slug ? operator : repository.getOperator(slug)),
-    }).simulate(scenario, 1800);
+  return createNodeSimulation({
+    ...gameDataRepository,
+    ...repository,
+    getWeapon: slug => (slug === weapon.slug ? weapon : repository.getWeapon(slug)),
+    getOperator: slug => (slug === operator.slug ? operator : repository.getOperator(slug)),
+  }).simulate(scenario, 1800);
 }

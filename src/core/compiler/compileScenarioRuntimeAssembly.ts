@@ -3,13 +3,8 @@ import { enemyTargetInputs } from '../project/scenarioMarkers';
 import { compileScenarioMarkerInputs } from './compileScenarioInputs';
 import { levelEnemies } from '../project/level';
 /** 场景只编译一次，初次运行与切面恢复共享同一份程序。 */
-import type {
-  CombatOperatorProgram,
-  CombatRuntimeScenarioOptions,
-} from './scenarioProgram';
-import {
-  resolveControlledOperator,
-} from '../combat/skills/operatorControlTimeline';
+import type { CombatOperatorProgram, CombatRuntimeScenarioOptions } from './scenarioProgram';
+import { resolveControlledOperator } from '../combat/skills/operatorControlTimeline';
 import type { GameDataRepository } from '../game-data/gameDataRepository';
 import type { OperatorDefinition } from '../game-data/operatorDefinition';
 import { compareCombatNumbers } from '../math/combatNumbers.ts';
@@ -198,81 +193,74 @@ export function compileScenarioRuntimeAssembly(
     importsForLevel,
   });
   const operators: CombatOperatorProgram[] = timeline.operators.map((operator, operatorIndex) => {
-      const build = tracks[operatorIndex]!;
-      const { panel, trackIndex } = build;
-      const compiledEquipment = equipment[operatorIndex]!;
-      const equipmentContributions = compiledEquipment.contributions;
-      const equipmentBuffDefinitions = mergeEquipmentBuffDefinitions(
-        operator.operatorId,
-        { ...operator.buffDefinitions, ...mechanics.buffDefinitions },
-        equipmentContributions,
-        compiledEquipment.buffDefinitions,
-      );
-      const equipmentInitializationPrograms = equipmentContributions.flatMap(
-        (contribution, contributionIndex) => {
-          const anchor =
-            contribution.initializationSequence ??
-            contribution.enableSequence ??
-            contribution.eventHandlers[0]?.sequence;
-          if (anchor === undefined) return [];
-          return [
-            {
-              key: equipmentContributionKey(contribution),
-              equipmentContributionIndex: contributionIndex,
-              ...(contribution.enableSequence === undefined
-                ? {}
-                : { enableSequence: contribution.enableSequence }),
-              sequence: contribution.initializationSequence ?? {
-                graph: anchor.graph,
-                entry: null,
-                callSite: `equipment:${equipmentContributionKey(contribution)}:initialization`,
-              },
+    const build = tracks[operatorIndex]!;
+    const { panel, trackIndex } = build;
+    const compiledEquipment = equipment[operatorIndex]!;
+    const equipmentContributions = compiledEquipment.contributions;
+    const equipmentBuffDefinitions = mergeEquipmentBuffDefinitions(
+      operator.operatorId,
+      { ...operator.buffDefinitions, ...mechanics.buffDefinitions },
+      equipmentContributions,
+      compiledEquipment.buffDefinitions,
+    );
+    const equipmentInitializationPrograms = equipmentContributions.flatMap(
+      (contribution, contributionIndex) => {
+        const anchor =
+          contribution.initializationSequence ??
+          contribution.enableSequence ??
+          contribution.eventHandlers[0]?.sequence;
+        if (anchor === undefined) return [];
+        return [
+          {
+            key: equipmentContributionKey(contribution),
+            equipmentContributionIndex: contributionIndex,
+            ...(contribution.enableSequence === undefined
+              ? {}
+              : { enableSequence: contribution.enableSequence }),
+            sequence: contribution.initializationSequence ?? {
+              graph: anchor.graph,
+              entry: null,
+              callSite: `equipment:${equipmentContributionKey(contribution)}:initialization`,
             },
-          ];
-        },
-      );
-      return {
-        ...operator,
-        ...(build.operator.dodgeSkillId === undefined
-          ? {}
-          : {
-              dodgeProgram: {
-                skillId: build.operator.dodgeSkillId,
-                dashBuffs: build.operator.dashBuffs ?? [],
-              },
-            }),
-        element: build.operator.element,
-        characterTypeId: build.operator.characterTypeId,
-        squadSlotIndex: trackIndex,
-        operatorRole: build.operator.role,
-        weaponType: build.operator.weaponType,
-        ...(Object.keys(equipmentBuffDefinitions).length === 0
-          ? {}
-          : { buffDefinitions: equipmentBuffDefinitions }),
-        initializationPrograms: [
-          ...(operator.initializationPrograms ?? []),
-          ...equipmentInitializationPrograms,
-          ...(operatorIndex === 0 ? mechanicInitializations : []),
-        ],
-        panel,
-        initialEntityBlackboard: compileOperatorEntityBlackboardInitialValues(
-          build.operator,
-          panel,
-        ),
-        equipmentContributions,
-      };
-    });
+          },
+        ];
+      },
+    );
+    return {
+      ...operator,
+      ...(build.operator.dodgeSkillId === undefined
+        ? {}
+        : {
+            dodgeProgram: {
+              skillId: build.operator.dodgeSkillId,
+              dashBuffs: build.operator.dashBuffs ?? [],
+            },
+          }),
+      element: build.operator.element,
+      characterTypeId: build.operator.characterTypeId,
+      squadSlotIndex: trackIndex,
+      operatorRole: build.operator.role,
+      weaponType: build.operator.weaponType,
+      ...(Object.keys(equipmentBuffDefinitions).length === 0
+        ? {}
+        : { buffDefinitions: equipmentBuffDefinitions }),
+      initializationPrograms: [
+        ...(operator.initializationPrograms ?? []),
+        ...equipmentInitializationPrograms,
+        ...(operatorIndex === 0 ? mechanicInitializations : []),
+      ],
+      panel,
+      initialEntityBlackboard: compileOperatorEntityBlackboardInitialValues(build.operator, panel),
+      equipmentContributions,
+    };
+  });
   const resources = compileScenarioResources(scenario, {
     ...options.resources,
     operators: resolveScenarioOperatorResourceRules(operators),
   });
   const settings = resolveBattleSettings(scenario.battle);
   const markers = compileScenarioMarkerInputs(scenario);
-  const controlTimeline = resolveControlTimeline(
-    scenario.tracks,
-    markers.switches,
-    initialFrame,
-  );
+  const controlTimeline = resolveControlTimeline(scenario.tracks, markers.switches, initialFrame);
   const enemyPrograms = compileScenarioEnemyInstances(
     levelEnemies(scenario.level),
     initialFrame,

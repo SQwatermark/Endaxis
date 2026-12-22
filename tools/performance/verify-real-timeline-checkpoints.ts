@@ -90,7 +90,9 @@ function assertSame(label: string, actual: unknown, expected: unknown): void {
 const projectPath = resolve(input);
 const projectSource = readFileSync(projectPath, 'utf8');
 await withProjectSimulation(projectSource, async (project, _service, server, repository) => {
-  const { createNodeBattle: openBattle } = await server.ssrLoadModule('/src/application/simulation/nodeSimulation.ts');
+  const { createNodeBattle: openBattle } = await server.ssrLoadModule(
+    '/src/application/simulation/nodeSimulation.ts',
+  );
   const createBattle: typeof createNodeBattle = openBattle;
   const sourceScenario = project.scenarios[scenarioIndex];
   if (sourceScenario === undefined) throw new Error(`项目不存在方案 ${scenarioIndex}`);
@@ -99,28 +101,30 @@ await withProjectSimulation(projectSource, async (project, _service, server, rep
     const scenario = structuredClone(sourceScenario);
     scenario.battle.random = { mode, globalSeed: seed };
     const endFrame = scenario.battle.durationFrames;
-    const casts = scenario.tracks.flatMap(track => track?.skillCasts.filter(cast=>!cast.presentation?.disabled) ?? []);
+    const casts = scenario.tracks.flatMap(
+      track => track?.skillCasts.filter(cast => !cast.presentation?.disabled) ?? [],
+    );
 
-    const scheduled = createBattle(repository,scenario);
+    const scheduled = createBattle(repository, scenario);
     const scheduledResult = scheduled.run();
     const scheduledReceipts = scheduledResult.receiptEntries;
     const draws = scheduled.sampleCounts();
     const checkpoints = chooseCheckpointFrames(scheduledReceipts, endFrame);
     const split = createBattle(repository, scenario);
-    for (const {frame} of checkpoints) split.advance(frame);
-    assertSame('分段推进结果',split.run(),scheduledResult);
+    for (const { frame } of checkpoints) split.advance(frame);
+    assertSame('分段推进结果', split.run(), scheduledResult);
     for (const checkpoint of checkpoints) {
-      const battle = createBattle(repository,scenario);
+      const battle = createBattle(repository, scenario);
       battle.advance(checkpoint.frame);
       const prefix = battle.collect();
       const saved = battle.save();
       assertSame('保存后续算', battle.run(), scheduledResult);
       battle.restore(saved);
-      assertSame('恢复前缀', battle.collect(),prefix);
+      assertSame('恢复前缀', battle.collect(), prefix);
       const resumed = battle.run();
-      assertSame('恢复后续算回执',resumed.receiptEntries,scheduledReceipts);
-      assertSame('恢复后续算结果',resumed,scheduledResult);
-      assertSame('恢复后随机流取样次数',battle.sampleCounts(),draws);
+      assertSame('恢复后续算回执', resumed.receiptEntries, scheduledReceipts);
+      assertSame('恢复后续算结果', resumed, scheduledResult);
+      assertSame('恢复后随机流取样次数', battle.sampleCounts(), draws);
       battle.release(saved);
     }
 
@@ -134,7 +138,7 @@ await withProjectSimulation(projectSource, async (project, _service, server, rep
         seed,
         endFrame,
         inputs: casts.length,
-        chained: casts.filter(cast=>cast.placement.afterCastId!==undefined).length,
+        chained: casts.filter(cast => cast.placement.afterCastId !== undefined).length,
         checkpoints,
         receipts: scheduledReceipts.length,
         receiptSha256: digest(scheduledReceipts),

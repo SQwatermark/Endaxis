@@ -156,7 +156,8 @@ describe('平地跳跃与空中普攻', () => {
       offsetFrames: stored.startFrame,
       fromFrame: 4,
     });
-    const rerun = replayRecording(later.scenario,
+    const rerun = replayRecording(
+      later.scenario,
       stored.recording,
       stored.startFrame,
       later.replayOptions,
@@ -181,11 +182,7 @@ describe('平地跳跃与空中普攻', () => {
       ...inference,
       fromFrame: 7,
     });
-    const actual = replayRecording(resumed.scenario,
-      input,
-      0,
-      resumed.replayOptions,
-    );
+    const actual = replayRecording(resumed.scenario, input, 0, resumed.replayOptions);
     expect(actual.skills).toEqual([]);
     const final = applyRecordedInputInference(resumed, actual, author);
     expect(final.tracks[0]!.skillCasts).toEqual([]);
@@ -203,11 +200,7 @@ describe('平地跳跃与空中普攻', () => {
       ...inference,
       fromFrame: 4,
     });
-    const resumed = replayRecording(prepared.scenario,
-      held,
-      0,
-      prepared.replayOptions,
-    );
+    const resumed = replayRecording(prepared.scenario, held, 0, prepared.replayOptions);
     expect(resumed.jumps).toEqual([]);
     expect(resumed.skills.length).toBeGreaterThan(0);
     expect(

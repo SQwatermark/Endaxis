@@ -73,9 +73,17 @@ import {
 
 import { createDefaultOperatorInstance } from '../../editor/loadoutBuildFactory';
 
-function simulateOperator({ultimateEnergySystemUnlocked = true,baseGainEfficiency = 1,...input}:Pick<BattleFixture,'scenario'|'endFrame'> & {ultimateEnergySystemUnlocked?:boolean;baseGainEfficiency?:number}) {
-  return simulateFixture({...input,
-options: {
+function simulateOperator({
+  ultimateEnergySystemUnlocked = true,
+  baseGainEfficiency = 1,
+  ...input
+}: Pick<BattleFixture, 'scenario' | 'endFrame'> & {
+  ultimateEnergySystemUnlocked?: boolean;
+  baseGainEfficiency?: number;
+}) {
+  return simulateFixture({
+    ...input,
+    options: {
       index: gameDataRepository,
       resources: {
         sharedSpGain: { baseGainEfficiency },
@@ -83,7 +91,8 @@ options: {
         normalSkillUltimateEnergy: { selfGainPerSp: 0.065, otherGainPerSp: 0.065 },
         ultimateEnergySystemUnlocked,
       },
-    }});
+    },
+  });
 }
 
 it('正式下落攻击从起跳经过起手再执行落地技能', async () => {
@@ -105,9 +114,9 @@ it('正式下落攻击从起跳经过起手再执行落地技能', async () => {
     });
     const session = createNodeBattle(gameDataRepository, scenario);
     session.advance(10);
-    const continuousPlunge=restoreAndAdvance(session,180);
+    const continuousPlunge = restoreAndAdvance(session, 180);
     const result = session.collectResult();
-    expect(continuousPlunge,operator.slug).toEqual(result);
+    expect(continuousPlunge, operator.slug).toEqual(result);
     const starts = result.receiptEntries.filter(
       entry => entry.event === 'SkillStarted' && entry.data?.castId === 'plunge',
     );
@@ -135,7 +144,7 @@ it('正式下落攻击从起跳经过起手再执行落地技能', async () => {
       skillPlacementDisplayFrames(preview.timelineBlockFrames),
       operator.slug,
     ).toBeLessThanOrEqual(boundary!.frame + 1);
-    expect(display.interruptions.get('plunge'),operator.slug).toBeUndefined();
+    expect(display.interruptions.get('plunge'), operator.slug).toBeUndefined();
     expect(display.durations.get('plunge'), operator.slug).toBe(boundary!.frame + 1);
     scenario.battle.durationFrames = 180;
     const trace = new ActionExecutionTrace('plunge');
@@ -257,7 +266,7 @@ it('祀正式定义可放置全部技能并完成模拟', async () => {
     true,
   );
   returningSession.advance(90);
-  const continuousReturn=restoreAndAdvance(returningSession,900);
+  const continuousReturn = restoreAndAdvance(returningSession, 900);
   const returningResult = returningSession.collectResult();
   expect(continuousReturn).toEqual(returningResult);
   expect(returningResult.receiptEntries).toContainEqual(
@@ -497,12 +506,11 @@ describe('registered generated operators', () => {
     );
     expect(marker).toBeDefined();
     expect(marker!.standalone).toBe(false);
-    const restoredExplosions=uninterrupted
-      .receiptEntries.filter(
-        entry =>
-          entry.event === 'DamageApplied' &&
-          String(entry.data?.stepKey).includes('chr_0037_minghe_specialfracture_thunderskill'),
-      );
+    const restoredExplosions = uninterrupted.receiptEntries.filter(
+      entry =>
+        entry.event === 'DamageApplied' &&
+        String(entry.data?.stepKey).includes('chr_0037_minghe_specialfracture_thunderskill'),
+    );
     expect(
       restoredExplosions.map(entry => ({
         frame: entry.frame,
@@ -668,9 +676,11 @@ describe('registered generated operators', () => {
         startFrame: 1,
         ids: { allocate: kind => `${kind}:estella:${potential}` },
       }).scenario;
-      return simulateOperator({scenario: placed,
-endFrame: 60,
-ultimateEnergySystemUnlocked: false});
+      return simulateOperator({
+        scenario: placed,
+        endFrame: 60,
+        ultimateEnergySystemUnlocked: false,
+      });
     };
     const damage = (potential: 2 | 3) => {
       const result = run(potential);
@@ -711,8 +721,7 @@ ultimateEnergySystemUnlocked: false});
         ids: { allocate: kind => `${kind}:liino:battle-end` },
       }).scenario;
 
-      const result = simulateOperator({scenario: ended,
-endFrame: 240});
+      const result = simulateOperator({ scenario: ended, endFrame: 240 });
 
       expect(
         result.receiptEntries.filter(
@@ -797,8 +806,7 @@ endFrame: 240});
       ids: { allocate: kind => `${kind}:liino:deferred-combo` },
     }).scenario;
 
-    const result = simulateOperator({scenario: combo,
-endFrame: 120});
+    const result = simulateOperator({ scenario: combo, endFrame: 120 });
 
     expect(result.receiptEntries).toContainEqual(
       expect.objectContaining({
@@ -840,8 +848,7 @@ endFrame: 120});
             ids: { allocate: kind => `${kind}:liino:ultimate-end` },
           }).scenario
         : placed;
-      const result = simulateOperator({scenario: simulatedScenario,
-endFrame: 650});
+      const result = simulateOperator({ scenario: simulatedScenario, endFrame: 650 });
 
       if (terminate) {
         expect(result.receiptEntries).toContainEqual(
@@ -920,8 +927,7 @@ endFrame: 650});
       }).scenario;
       return {
         rateVulnerability: Number(program.initialBlackboard.rate_vul_base),
-        result: simulateOperator({scenario: placed,
-endFrame: 80}),
+        result: simulateOperator({ scenario: placed, endFrame: 80 }),
       };
     };
     const base = run(0);
@@ -958,8 +964,7 @@ endFrame: 80}),
         startFrame: 1,
         ids: { allocate: (kind: string) => `${kind}:catcher:${potential}` },
       }).scenario;
-      return simulateOperator({scenario: placed,
-endFrame: 150});
+      return simulateOperator({ scenario: placed, endFrame: 150 });
     };
     const hits = (potential: number) =>
       run(potential).receiptEntries.filter(
@@ -997,8 +1002,7 @@ endFrame: 150});
       startFrame: 1,
       ids: { allocate: kind => `${kind}:avywenna:ultimate` },
     }).scenario;
-    const result = simulateOperator({scenario: placed,
-endFrame: 90});
+    const result = simulateOperator({ scenario: placed, endFrame: 90 });
 
     const lances = result.receiptEntries.filter(
       entry =>
@@ -1050,8 +1054,7 @@ endFrame: 90});
         ids: { allocate: kind => `${kind}:avywenna:return:${++serial}` },
       }).scenario;
     }
-    const result = simulateOperator({scenario,
-endFrame: 120});
+    const result = simulateOperator({ scenario, endFrame: 120 });
 
     expect(
       result.receiptEntries.filter(
@@ -1156,8 +1159,7 @@ endFrame: 120});
         startFrame: 100,
         ids,
       }).scenario;
-      return simulateOperator({scenario: placed,
-endFrame: 180});
+      return simulateOperator({ scenario: placed, endFrame: 180 });
     };
 
     const damage = (result: ReturnType<typeof run>) =>
@@ -1208,8 +1210,7 @@ endFrame: 180});
       }).scenario;
     }
 
-    const result = simulateOperator({scenario: placed,
-endFrame: 180});
+    const result = simulateOperator({ scenario: placed, endFrame: 180 });
 
     const windows = result.receiptEntries.filter(
       entry =>
@@ -1263,8 +1264,7 @@ endFrame: 180});
         startFrame: 550,
         ids,
       }).scenario;
-      return simulateOperator({scenario: placed,
-endFrame: 660});
+      return simulateOperator({ scenario: placed, endFrame: 660 });
     };
 
     const withoutTalent = run(0);
@@ -1297,10 +1297,12 @@ endFrame: 660});
       startFrame: 1,
       ids: { allocate: kind => `${kind}:arcane:combo` },
     });
-    combo.scenario.battle.random={mode:'sampled',globalSeed:3};
-    const battle=createNodeBattle(gameDataRepository,combo.scenario,240);
-    const result=battle.run();
-    const sampled=result.receiptEntries.filter(e=>e.event==='DamageApplied' && e.data?.castId!==undefined).map(e=>e.data?.castId);
+    combo.scenario.battle.random = { mode: 'sampled', globalSeed: 3 };
+    const battle = createNodeBattle(gameDataRepository, combo.scenario, 240);
+    const result = battle.run();
+    const sampled = result.receiptEntries
+      .filter(e => e.event === 'DamageApplied' && e.data?.castId !== undefined)
+      .map(e => e.data?.castId);
     expect(battle.sampleCounts().critical).toBe(sampled.length);
     expect(sampled.length).toBeGreaterThan(1);
     expect(new Set(sampled)).toEqual(new Set(combo.skillCastIds));
@@ -1347,8 +1349,7 @@ endFrame: 660});
       EntityBB_wisd_greater_will: 1,
     });
 
-    const result = simulateOperator({scenario: placed,
-endFrame: 180});
+    const result = simulateOperator({ scenario: placed, endFrame: 180 });
 
     expect(
       result.receiptEntries.filter(
@@ -1491,8 +1492,7 @@ endFrame: 180});
           },
         ];
       }
-      const result = simulateOperator({scenario: placed,
-endFrame: 180});
+      const result = simulateOperator({ scenario: placed, endFrame: 180 });
       const damage = result.receiptEntries.filter(
         entry => entry.event === 'DamageApplied' && entry.sourceId === 'track:laevatain',
       );
@@ -1552,8 +1552,7 @@ endFrame: 180});
         ids: { allocate: kind => `${kind}:fluorite:${potential}:second` },
       }).scenario;
 
-      return simulateOperator({scenario: placed,
-endFrame: 1310}).receiptEntries;
+      return simulateOperator({ scenario: placed, endFrame: 1310 }).receiptEntries;
     };
 
     const unavailable = (potential: 4 | 5) =>
@@ -1585,8 +1584,7 @@ endFrame: 1310}).receiptEntries;
       ids: { allocate: kind => `${kind}:fluorite:ultimate` },
     }).scenario;
 
-    const result = simulateOperator({scenario: placed,
-endFrame: 120});
+    const result = simulateOperator({ scenario: placed, endFrame: 120 });
     const hits = result.receiptEntries.filter(
       entry =>
         entry.event === 'DamageApplied' &&
@@ -1669,9 +1667,7 @@ endFrame: 120});
         ids,
       }).scenario;
 
-      return simulateOperator({scenario: placed,
-endFrame: 500,
-baseGainEfficiency: 20});
+      return simulateOperator({ scenario: placed, endFrame: 500, baseGainEfficiency: 20 });
     };
 
     const withoutTalent = run(0);
@@ -1748,8 +1744,7 @@ baseGainEfficiency: 20});
       ids,
     }).scenario;
 
-    const result = simulateOperator({scenario: placed,
-endFrame: 360});
+    const result = simulateOperator({ scenario: placed, endFrame: 360 });
 
     expect(
       result.receiptEntries
@@ -1872,9 +1867,11 @@ endFrame: 360});
         ids: numberedPlacementIds('perlica:bedazzling'),
       }).scenario;
 
-      return simulateOperator({scenario: placed,
-endFrame: 300,
-ultimateEnergySystemUnlocked: false});
+      return simulateOperator({
+        scenario: placed,
+        endFrame: 300,
+        ultimateEnergySystemUnlocked: false,
+      });
     };
 
     const bare = run(false);
@@ -1929,8 +1926,7 @@ ultimateEnergySystemUnlocked: false});
       ids,
     }).scenario;
 
-    const result = simulateOperator({scenario: placed,
-endFrame: 300});
+    const result = simulateOperator({ scenario: placed, endFrame: 300 });
 
     expect(
       result.receiptEntries
@@ -2058,8 +2054,7 @@ endFrame: 300});
       operator: { potential: 5, talentStates: { 0: 2, 1: 2 } },
     });
 
-    const result = simulateOperator({scenario,
-endFrame: 0});
+    const result = simulateOperator({ scenario, endFrame: 0 });
 
     expect(
       result.receiptEntries
@@ -2106,8 +2101,7 @@ endFrame: 0});
       ids,
     }).scenario;
 
-    const result = simulateOperator({scenario: placed,
-endFrame: 60});
+    const result = simulateOperator({ scenario: placed, endFrame: 60 });
 
     const attack2CastId = placed.tracks[0]!.skillCasts.find(
       cast =>
@@ -2157,8 +2151,7 @@ endFrame: 60});
       ids: { allocate: kind => `${kind}:zhuang-fangyi:battle-only` },
     }).scenario;
 
-    const result = simulateOperator({scenario: placed,
-endFrame: 90});
+    const result = simulateOperator({ scenario: placed, endFrame: 90 });
 
     expect(result.receiptEntries).toContainEqual(
       expect.objectContaining({
@@ -2205,8 +2198,7 @@ endFrame: 90});
       ids: { allocate: kind => `${kind}:zhuang-fangyi:enhanced-basic-attack` },
     }).scenario;
 
-    const result = simulateOperator({scenario: placed,
-endFrame: 90});
+    const result = simulateOperator({ scenario: placed, endFrame: 90 });
 
     const cast = placed.tracks[0]!.skillCasts[0]!;
     const visibleMarkers =
@@ -2258,8 +2250,7 @@ endFrame: 90});
         startFrame: 1,
         ids: { allocate: kind => `${kind}:zhuang-fangyi:talent1:${talentLevel}` },
       }).scenario;
-      return simulateOperator({scenario: placed,
-endFrame: 90});
+      return simulateOperator({ scenario: placed, endFrame: 90 });
     };
     const damage = (talentLevel: 0 | 1 | 2) =>
       run(talentLevel)
@@ -2304,9 +2295,11 @@ endFrame: 90});
       (snowshinePanel.attributes.will * 0.5 + 216) *
       (1 + Math.floor(perlicaPanel.attributes.will) * Math.fround(0.001));
 
-    const result = simulateOperator({scenario: placed,
-endFrame: 150,
-ultimateEnergySystemUnlocked: false});
+    const result = simulateOperator({
+      scenario: placed,
+      endFrame: 150,
+      ultimateEnergySystemUnlocked: false,
+    });
 
     expect(result.receiptEntries).toContainEqual(
       expect.objectContaining({
@@ -2357,9 +2350,11 @@ ultimateEnergySystemUnlocked: false});
         startFrame: 1_280,
         ids: numberedPlacementIds(`perlica:${potential}`),
       }).scenario;
-      return simulateOperator({scenario: placed,
-endFrame: 1_340,
-ultimateEnergySystemUnlocked: false});
+      return simulateOperator({
+        scenario: placed,
+        endFrame: 1_340,
+        ultimateEnergySystemUnlocked: false,
+      });
     };
 
     const base = run(4);
@@ -2409,9 +2404,11 @@ ultimateEnergySystemUnlocked: false});
       ids: { allocate: kind => `${kind}:antal:combo` },
     }).scenario;
 
-    const result = simulateOperator({scenario: placed,
-endFrame: 180,
-ultimateEnergySystemUnlocked: false});
+    const result = simulateOperator({
+      scenario: placed,
+      endFrame: 180,
+      ultimateEnergySystemUnlocked: false,
+    });
 
     expect(result.receiptEntries).toContainEqual(
       expect.objectContaining({ event: 'ComboWindowConsumed', sourceId: 'track:antal' }),
@@ -2476,8 +2473,7 @@ ultimateEnergySystemUnlocked: false});
       ids,
     }).scenario;
 
-    const result = simulateOperator({scenario: placed,
-endFrame: 150});
+    const result = simulateOperator({ scenario: placed, endFrame: 150 });
 
     expect(result.receiptEntries).toContainEqual(
       expect.objectContaining({
@@ -2548,8 +2544,7 @@ endFrame: 150});
       ],
     });
 
-    const result = simulateOperator({scenario,
-endFrame: 240});
+    const result = simulateOperator({ scenario, endFrame: 240 });
 
     expect(result.receiptEntries).toContainEqual(
       expect.objectContaining({
@@ -2602,9 +2597,11 @@ endFrame: 240});
       ids: { allocate: kind => `${kind}:perlica:conduct` },
     }).scenario;
 
-    const result = simulateOperator({scenario: placed,
-endFrame: 90,
-ultimateEnergySystemUnlocked: false});
+    const result = simulateOperator({
+      scenario: placed,
+      endFrame: 90,
+      ultimateEnergySystemUnlocked: false,
+    });
 
     expect(result.receiptEntries).toContainEqual(
       expect.objectContaining({ event: 'ComboWindowOpened', sourceId: 'track:arclight' }),
@@ -2626,9 +2623,11 @@ ultimateEnergySystemUnlocked: false});
       ids: { allocate: kind => `${kind}:antal:forced-combo` },
     }).scenario;
 
-    const result = simulateOperator({scenario: placed,
-endFrame: 80,
-ultimateEnergySystemUnlocked: false});
+    const result = simulateOperator({
+      scenario: placed,
+      endFrame: 80,
+      ultimateEnergySystemUnlocked: false,
+    });
 
     expect(result.receiptEntries).toContainEqual(
       expect.objectContaining({
@@ -2656,9 +2655,11 @@ ultimateEnergySystemUnlocked: false});
       ids: { allocate: kind => `${kind}:tangtang:combo` },
     }).scenario;
 
-    const result = simulateOperator({scenario: placed,
-endFrame: 150,
-ultimateEnergySystemUnlocked: false});
+    const result = simulateOperator({
+      scenario: placed,
+      endFrame: 150,
+      ultimateEnergySystemUnlocked: false,
+    });
 
     // 第28帧发射，按原生顶点轨迹与速度倍率计算18帧落地；结束路线不能再生成第二份。
     expect(

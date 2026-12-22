@@ -20,7 +20,6 @@ const DODGE_UNKNOWN_REASONS = [
   'missingDashTagRules',
 ] as const;
 
-
 export type DodgeMarkerMessageCode =
   | (typeof DODGE_FORCED_REASONS)[number]
   | (typeof DODGE_UNKNOWN_REASONS)[number]

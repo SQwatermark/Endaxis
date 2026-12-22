@@ -111,7 +111,9 @@ it('实体结束后其被动施加的独立 Buff 仍能从切面恢复并执行�
   };
   const parent = createNodeBattle(repository, scenario);
   parent.advance(30);
-  expect(parent.readHistory().toArray()).toContainEqual(expect.objectContaining({event:'AbilityEntityFinished'}));
+  expect(parent.readHistory().toArray()).toContainEqual(
+    expect.objectContaining({ event: 'AbilityEntityFinished' }),
+  );
   expect(
     parent
       .collectResult()
@@ -120,8 +122,6 @@ it('实体结束后其被动施加的独立 Buff 仍能从切面恢复并执行�
       ),
   ).toBe(true);
   const uninterrupted = restoreAndAdvance(parent, 90);
-  expect(
-    parent.collectResult().finalResources.squad[0]?.ultimateEnergy,
-  ).toBe(7);
+  expect(parent.collectResult().finalResources.squad[0]?.ultimateEnergy).toBe(7);
   expect(uninterrupted).toEqual(parent.collectResult());
 });

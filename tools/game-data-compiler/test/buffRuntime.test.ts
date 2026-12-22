@@ -54,11 +54,22 @@ describe('Buff 运行时公共来源', () => {
       const compiled = compile('caster');
       const response = compiled.abilityEventResponses?.[0];
       if (!response || !compiled.actionGraph) throw new Error('missing event graph');
-      const entry=compileGraphSequence(response.sequence,compiled.actionGraph);
+      const entry = compileGraphSequence(response.sequence, compiled.actionGraph);
       expect(entry.graph.nodes.get(entry.entry!)?.action).toMatchObject({
-        kind:'checkCondition', parameters:{condition:{node:{expression:{
-          kind:'healthCompare',target:{kind:'inputTarget'},valueType:'current',operator:'greater',value:{kind:'constant',value:0}
-        }}}}
+        kind: 'checkCondition',
+        parameters: {
+          condition: {
+            node: {
+              expression: {
+                kind: 'healthCompare',
+                target: { kind: 'inputTarget' },
+                valueType: 'current',
+                operator: 'greater',
+                value: { kind: 'constant', value: 0 },
+              },
+            },
+          },
+        },
       });
     },
   );

@@ -133,7 +133,10 @@ describe('Unity RID 条件适配', () => {
     expect(chainOf(compiled[2]!)[0]).toMatchObject({
       parameters: { condition: { kind: 'checkMainCharacter', target: { kind: 'source' } } },
     });
-    expect(chainOf(compiled[3]!).map(step=>step.kind)).toEqual(['invertNextResult','checkCondition']);
+    expect(chainOf(compiled[3]!).map(step => step.kind)).toEqual([
+      'invertNextResult',
+      'checkCondition',
+    ]);
   });
 
   it('Advanced 事件 Buff 条件只做 Unity 字段规范化，随后进入公共条件读取器', () => {
@@ -377,8 +380,12 @@ describe('Unity RID 条件适配', () => {
       },
     });
     expect(chainOf(compiled[4]!)).toMatchObject([
-      {parameters:{condition:{kind:'actionValueCompare'}}},
-      {parameters:{condition:{kind:'eventInflictionElementIn',outputKey:'EntityBB_consumed_type'}}}
+      { parameters: { condition: { kind: 'actionValueCompare' } } },
+      {
+        parameters: {
+          condition: { kind: 'eventInflictionElementIn', outputKey: 'EntityBB_consumed_type' },
+        },
+      },
     ]);
   });
   it.each([

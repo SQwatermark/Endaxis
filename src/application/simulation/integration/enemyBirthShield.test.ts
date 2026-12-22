@@ -38,8 +38,7 @@ function shieldScenario() {
 describe('敌人出生次数盾', () => {
   it('原生出生图挂盾、受击扣次数，切面恢复保持一致', () => {
     const scenario = shieldScenario();
-    const session =
-      createNodeBattle(gameDataRepository, scenario);
+    const session = createNodeBattle(gameDataRepository, scenario);
     session.advance(80);
     const before = session.collectResult().receiptEntries;
 
@@ -119,8 +118,7 @@ describe('敌人出生次数盾', () => {
         macros: {},
       },
     });
-    const session =
-      createNodeBattle(gameDataRepository, scenario);
+    const session = createNodeBattle(gameDataRepository, scenario);
     session.advance(15);
     const uninterrupted = restoreAndAdvance(session, 90);
     expect(uninterrupted.receiptEntries).toEqual(session.collectResult().receiptEntries);
@@ -143,8 +141,7 @@ describe('敌人出生次数盾', () => {
     const scenario = shieldScenario();
     const config = firstScenarioEnemy(scenario).enemy.birthEffects!;
     config.enabledBuffs = [];
-    const session =
-      createNodeBattle(gameDataRepository, scenario);
+    const session = createNodeBattle(gameDataRepository, scenario);
     session.advance(90);
     const entries = session.collectResult().receiptEntries;
     expect(projectCountShieldTimeline(entries, 90)).toEqual([]);

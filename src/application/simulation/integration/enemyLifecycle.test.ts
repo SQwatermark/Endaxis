@@ -52,10 +52,14 @@ describe('正式模拟中的敌人生命周期', () => {
         },
       ],
     };
-    const session =
-      createNodeBattle(gameDataRepository, scenario);
+    const session = createNodeBattle(gameDataRepository, scenario);
     session.advance(60);
-    expect(session.readHistory().toArray().some(e=>e.targetId==='enemy:second'&&e.event==='BuffApplied')).toBe(true);
+    expect(
+      session
+        .readHistory()
+        .toArray()
+        .some(e => e.targetId === 'enemy:second' && e.event === 'BuffApplied'),
+    ).toBe(true);
     const uninterrupted = restoreAndAdvance(session, 240);
     expect(uninterrupted.receiptEntries).toEqual(session.collectResult().receiptEntries);
   });
@@ -137,8 +141,7 @@ describe('正式模拟中的敌人生命周期', () => {
         }),
       },
     ];
-    const session =
-      createNodeBattle(gameDataRepository, scenario);
+    const session = createNodeBattle(gameDataRepository, scenario);
     session.advance(12);
     const uninterrupted = restoreAndAdvance(session, 30);
     const result = session.collectResult();
@@ -280,14 +283,13 @@ describe('正式模拟中的敌人生命周期', () => {
           }),
         },
       ];
-      const session =
-        createNodeBattle(gameDataRepository, scenario);
+      const session = createNodeBattle(gameDataRepository, scenario);
       session.advance(12);
       const uninterrupted = restoreAndAdvance(session, 40);
       expect(uninterrupted).toEqual(session.collectResult());
       expect(session.collectResult().enemyVitalsById['enemy:a']?.initialHealth).toBe(321);
       expect(session.collectResult().enemyVitalsById['enemy:b']?.initialHealth).toBe(654);
-    expect(Object.keys(uninterrupted.enemyVitalsById)).toHaveLength(3);
+      expect(Object.keys(uninterrupted.enemyVitalsById)).toHaveLength(3);
       const health = projectEnemyHealthCurveFromReceipt(
         {
           health: session.collectResult().enemyVitalsById['enemy:a']!.initialHealth,
@@ -363,15 +365,18 @@ describe('正式模拟中的敌人生命周期', () => {
       presenceChanges: [{ id: 'leave', frame: 10, present: false }],
       deathFrame: 20,
     };
-    const session =
-      createNodeBattle(gameDataRepository, scenario);
+    const session = createNodeBattle(gameDataRepository, scenario);
     session.advance(0);
-    const initial=session.collectResult().enemyVitalsById;
+    const initial = session.collectResult().enemyVitalsById;
     expect(initial['enemy:a']?.initialHealth).toBe(100000);
     expect(initial['enemy:b']?.initialHealth).toBe(200000);
     const uninterrupted = restoreAndAdvance(session, 30);
     expect(uninterrupted).toEqual(session.collectResult());
-    expect(uninterrupted.receiptEntries.some(e=>e.targetId==='enemy:b' && e.data?.transition==='death')).toBe(false);
+    expect(
+      uninterrupted.receiptEntries.some(
+        e => e.targetId === 'enemy:b' && e.data?.transition === 'death',
+      ),
+    ).toBe(false);
     expect(
       session
         .collectResult()
@@ -395,14 +400,13 @@ describe('正式模拟中的敌人生命周期', () => {
       ],
       deathFrame: 12,
     };
-    const session =
-      createNodeBattle(gameDataRepository, scenario);
+    const session = createNodeBattle(gameDataRepository, scenario);
     session.advance(6);
     expect(session.collectResult().finalEnemyHealth).toBe(100000);
     const uninterrupted = restoreAndAdvance(session, 15);
     expect(uninterrupted).toEqual(session.collectResult());
     expect(session.collectResult().finalEnemyHealth).toBe(0);
-    const afterDeath=restoreAndAdvance(session,20);
+    const afterDeath = restoreAndAdvance(session, 20);
     expect(afterDeath).toEqual(session.collectResult());
     expect(
       session
@@ -436,8 +440,7 @@ describe('正式模拟中的敌人生命周期', () => {
       id: 'after-lethal-battle',
       placement: { startFrame: 100 },
     });
-    const session =
-      createNodeBattle(gameDataRepository, scenario);
+    const session = createNodeBattle(gameDataRepository, scenario);
     session.advance(0);
     const uninterrupted = restoreAndAdvance(session, 180);
     expect(uninterrupted).toEqual(session.collectResult());
@@ -525,8 +528,7 @@ it.each<'arrival' | 'collision'>(['arrival', 'collision'])(
         },
       },
     ];
-    const session =
-      createNodeBattle(gameDataRepository, scenario);
+    const session = createNodeBattle(gameDataRepository, scenario);
     session.advance(12);
     const uninterrupted = restoreAndAdvance(session, 40);
     expect(uninterrupted).toEqual(session.collectResult());
@@ -721,4 +723,3 @@ it('异元素反应只读取各自目标的附着，不从主敌人复制', () =
     ),
   ).toEqual([]);
 });
-

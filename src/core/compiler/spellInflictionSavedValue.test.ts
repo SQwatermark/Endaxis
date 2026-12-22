@@ -67,19 +67,26 @@ describe('原生附着条件的输出键与元素掩码', () => {
     const any = action('OrConditionAction', {
       conditionList: [group([guard(), check()]), group([check(15, 'other')])],
     });
-    const {graph,entry}=compileProjected(compile([any]));
-    const root=graph.nodes.get(entry!)!.action;
-    if(root.kind!=='anyCondition')throw new Error('expected OR');
+    const { graph, entry } = compileProjected(compile([any]));
+    const root = graph.nodes.get(entry!)!.action;
+    if (root.kind !== 'anyCondition') throw new Error('expected OR');
     expect(root.conditions).toHaveLength(2);
-    const keys=root.conditions.map(condition=>{
-      if(condition.kind!=='conditionNode'||condition.node.expression.kind!=='checkActionResult')throw new Error('expected condition entry');
-      let step=graph.nodes.get(condition.node.expression.action.$sequence!)!;
-      while(step.next) step=graph.nodes.get(step.next)!;
-      const {action}=step;
-      if(action.kind!=='checkCondition'||action.parameters.condition.kind!=='conditionNode')throw new Error('expected terminal condition');
+    const keys = root.conditions.map(condition => {
+      if (
+        condition.kind !== 'conditionNode' ||
+        condition.node.expression.kind !== 'checkActionResult'
+      )
+        throw new Error('expected condition entry');
+      let step = graph.nodes.get(condition.node.expression.action.$sequence!)!;
+      while (step.next) step = graph.nodes.get(step.next)!;
+      const { action } = step;
+      if (action.kind !== 'checkCondition' || action.parameters.condition.kind !== 'conditionNode')
+        throw new Error('expected terminal condition');
       return action.parameters.condition.node.expression;
     });
-    expect(keys).toMatchObject([key,'other'].map(outputKey=>({kind:'eventInflictionElementIn',outputKey})));
+    expect(keys).toMatchObject(
+      [key, 'other'].map(outputKey => ({ kind: 'eventInflictionElementIn', outputKey })),
+    );
   });
 
   it.each(['', 1, null])('正式条件拒绝无效输出键 %j', outputKey => {
@@ -152,5 +159,4 @@ describe('原生附着条件的输出键与元素掩码', () => {
       expect(() => parseConditionLeafSource(check(mask), 'source', {})).toThrow('source.mask');
     },
   );
-
 });

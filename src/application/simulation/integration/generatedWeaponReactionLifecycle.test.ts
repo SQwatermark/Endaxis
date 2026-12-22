@@ -308,10 +308,10 @@ async function simulatePair(slug: string, tier: number, plans: readonly ActorPla
       }).scenario;
     }
     const result = await createNodeSimulation({
-        ...gameDataRepository,
-        getOperator: slug => operators.find(operator => operator.slug === slug) ?? null,
-        getWeapon: requested => (requested === slug ? definition : null),
-      }).simulate(scenario, 1100);
+      ...gameDataRepository,
+      getOperator: slug => operators.find(operator => operator.slug === slug) ?? null,
+      getWeapon: requested => (requested === slug ? definition : null),
+    }).simulate(scenario, 1100);
     return result.receiptEntries;
   };
   return { active: await run(weapon), baseline: await run(baselineWeapon) };

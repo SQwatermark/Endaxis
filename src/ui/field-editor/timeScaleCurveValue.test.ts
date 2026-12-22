@@ -7,9 +7,7 @@ import {
 } from './timeScaleCurveValue';
 import { timeScaleCurvePreview } from './timeScaleCurvePreview';
 import { compileTimeScaleCurve } from './timeScaleCurve';
-import {
-  timeScaleCurveDefinitions,
-} from '../../data/combat/timeDilationConfig';
+import { timeScaleCurveDefinitions } from '../../data/combat/timeDilationConfig';
 import { TIME_DILATION_NAMED_CURVE_DEFINITIONS } from '../../data/combat/timeDilationCatalog';
 import { HIT_STOP_NAMED_CURVE_DEFINITIONS } from '../../data/combat/hitStopCurveCatalog.generated';
 import {

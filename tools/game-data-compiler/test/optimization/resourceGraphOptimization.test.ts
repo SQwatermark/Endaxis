@@ -583,9 +583,15 @@ describe('独立资源图构建与优化', () => {
     const original = { entries, actionGraph: { main: graph.finish(), macros: {} } };
     const extracted = optimizeResourceGraphs(original, 'apply').value;
     expect(Object.keys(extracted.actionGraph.macros)).toHaveLength(1);
-    const execute = (definition: typeof original) => definition.entries.flatMap((sequence,i)=>
-      skillSpChanges({actionGraph:definition.actionGraph,blackboard:{input:i===0?2:7},scheduledSequences:[{startFrame:0,sequence}]}));
-    expect(execute(original)).toEqual([10,15]);
+    const execute = (definition: typeof original) =>
+      definition.entries.flatMap((sequence, i) =>
+        skillSpChanges({
+          actionGraph: definition.actionGraph,
+          blackboard: { input: i === 0 ? 2 : 7 },
+          scheduledSequences: [{ startFrame: 0, sequence }],
+        }),
+      );
+    expect(execute(original)).toEqual([10, 15]);
     expect(execute(extracted)).toEqual(execute(original));
   });
 

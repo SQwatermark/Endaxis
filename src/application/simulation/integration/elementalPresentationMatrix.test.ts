@@ -209,9 +209,9 @@ async function run(
     ],
   });
   const result = await createNodeSimulation({
-      ...gameDataRepository,
-      getOperator: slug => (slug === operator.slug ? operator : null),
-    }).simulate(scenario, 1800);
+    ...gameDataRepository,
+    getOperator: slug => (slug === operator.slug ? operator : null),
+  }).simulate(scenario, 1800);
   return {
     receipts: result.receiptEntries,
     segments: projectBuffTimelineViz(result.receiptEntries, 1800),

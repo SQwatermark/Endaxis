@@ -114,7 +114,7 @@ it.each([
   expect(availablePickups(result, 425).size).toBe(drops.size - 1);
   const session = createNodeBattle(gameDataRepository, scenario);
   session.advance(390);
-  const checkpoint=session.save();
+  const checkpoint = session.save();
   session.advance(425);
   session.restore(checkpoint);
   session.advance(425);

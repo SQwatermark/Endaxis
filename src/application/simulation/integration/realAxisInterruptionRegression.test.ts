@@ -76,7 +76,16 @@ it('腐蚀重复施加在正式切面恢复后仍继承累计减抗', async () =
   }
   const session = createNodeBattle(gameDataRepository, scenario);
   session.advance(700);
-  expect(session.readHistory().toArray().some(entry=>entry.event==='BuffApplied' && entry.data?.buffId==='buff_common_natural_cryst_triggered_wrapper')).toBe(true);
+  expect(
+    session
+      .readHistory()
+      .toArray()
+      .some(
+        entry =>
+          entry.event === 'BuffApplied' &&
+          entry.data?.buffId === 'buff_common_natural_cryst_triggered_wrapper',
+      ),
+  ).toBe(true);
   const uninterrupted = restoreAndAdvance(session, 1400);
   const result = session.collectResult();
   expect(uninterrupted).toEqual(result);
@@ -422,9 +431,13 @@ it('诀腐蚀天赋按等级与潜能修改时长和减抗上限，切面恢复�
     expect(end).toBeDefined();
     expect(end!.frame - start!.frame).toBe(seconds * 30);
     // 每跳先累加，再截断到减抗上限。同帧可同时记录两次属性变化，取结算后的值。
-    const resistance = uninterrupted.receiptEntries.flatMap(entry =>
-      (entry.buffAttributeEffects ?? []).filter(effect => effect.attribute === 'PhysicalResistance')
-    ).at(-1);
+    const resistance = uninterrupted.receiptEntries
+      .flatMap(entry =>
+        (entry.buffAttributeEffects ?? []).filter(
+          effect => effect.attribute === 'PhysicalResistance',
+        ),
+      )
+      .at(-1);
     expect(resistance?.value).toBeLessThan(0);
     if (talent === 0) baseMaximum = resistance!.value;
     expect(resistance?.value).toBeCloseTo(baseMaximum * effectiveness);
@@ -976,9 +989,7 @@ it('洛茜在敌人破防但未失衡时仍执行战技后续并施加流血', a
     );
     scenario.tracks[0]!.operator!.talentStates = { '0': 2, '1': 2 };
     if (withNoGuard) scenario.tracks[0]!.skillCasts[0]!.id = 'prepare-no-guard';
-    return (
-      await createNodeSimulation(gameDataRepository).simulate(scenario, 600)
-    ).receiptEntries;
+    return (await createNodeSimulation(gameDataRepository).simulate(scenario, 600)).receiptEntries;
   }
   const ready = await simulate(true);
   const unprepared = await simulate(false);

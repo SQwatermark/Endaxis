@@ -166,9 +166,7 @@ function prepareRecording(
   const frames = new Map<number, RecordedFrame>();
   const recordedChanges = new Map<number, RecordedAttackButtonChange[]>();
   const probeFrames = probe && new Set(Array.from(probe.values(), jump => jump.frame));
-  const authoredDodgeIds = new Set(
-    markersOfKind(scenario, 'dodge').map(marker => marker.id),
-  );
+  const authoredDodgeIds = new Set(markersOfKind(scenario, 'dodge').map(marker => marker.id));
   function append(frame: number, change: RecordedAttackButtonChange) {
     const changes = recordedChanges.get(frame);
     if (changes) changes.push(change);

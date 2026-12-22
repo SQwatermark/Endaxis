@@ -34,9 +34,10 @@ function simulate(attacks: readonly { key: string; frame: number }[] = []) {
       ids: { allocate: kind => `${kind}:${index}` },
     }).scenario;
   }
-  return simulateFixture({scenario,
-endFrame: 1000,
-options: {
+  return simulateFixture({
+    scenario,
+    endFrame: 1000,
+    options: {
       index: gameDataRepository,
       resources: {
         sharedSpGain: { baseGainEfficiency: 1 },
@@ -44,7 +45,8 @@ options: {
         ultimateEnergySystemUnlocked: true,
         normalSkillUltimateEnergy: { selfGainPerSp: 0.065, otherGainPerSp: 0.065 },
       },
-    }}).receiptEntries;
+    },
+  }).receiptEntries;
 }
 
 it('伊冯真实结束 Buff 覆盖3B循环路由，重击结束后撤销', () => {

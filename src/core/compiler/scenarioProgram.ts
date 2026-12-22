@@ -1,15 +1,38 @@
 /** 场景编译结果与模拟输入规则。这里的定义不持有本场战斗的 Buff、事件监听或动作执行器。 */
-import type { CompiledComboSkillConditionProgram, CompiledOperatorInitializationProgram, CompiledOperatorPassiveProgram, CompiledOperatorUpgradeEventProgram, CompiledSkillCooldownProgram, CompiledSkillProgram, CompiledSkillSlotGroup, ResolvedAbilityEntityDefinition, ResolvedSkillBuffDefinition } from './combatProgram';
+import type {
+  CompiledComboSkillConditionProgram,
+  CompiledOperatorInitializationProgram,
+  CompiledOperatorPassiveProgram,
+  CompiledOperatorUpgradeEventProgram,
+  CompiledSkillCooldownProgram,
+  CompiledSkillProgram,
+  CompiledSkillSlotGroup,
+  ResolvedAbilityEntityDefinition,
+  ResolvedSkillBuffDefinition,
+} from './combatProgram';
 import type { CompiledEquipmentContribution } from './compileEquipment';
 import type { ResolvedOperatorPanel } from './resolveOperatorPanel';
 import type { ConsumableDefinition } from '../game-data/consumableDefinition';
 import type { EnemyRank } from '../game-data/enemyRank';
-import type { ComboSkillPriority, DamageElement, OperatorRole, OperatorWeaponType, OperatorPlayerActionModeDefinition, OperatorPlayerActionRoutes } from '../game-data/operatorDefinition';
+import type {
+  ComboSkillPriority,
+  DamageElement,
+  OperatorRole,
+  OperatorWeaponType,
+  OperatorPlayerActionModeDefinition,
+  OperatorPlayerActionRoutes,
+} from '../game-data/operatorDefinition';
 import type { PlayerDamageDefenderSnapshot } from '../combat/damage/playerActiveDamageInput';
 import type { EnemyLifecycleProgram } from '../combat/enemies/enemyLifecycle';
 import type { EnemyTargetSelection } from '../combat/enemies/enemyTargetSelection';
 import type { CombatResourceSnapshot } from '../combat/resources/combatResources';
-import type { SkillInputGroup, ScheduledConsumableUseInput, ScheduledDodgeInput, ScheduledExternalCombatEventInput, ScheduledSkillInput } from '../combat/inputs/combatInputs';
+import type {
+  SkillInputGroup,
+  ScheduledConsumableUseInput,
+  ScheduledDodgeInput,
+  ScheduledExternalCombatEventInput,
+  ScheduledSkillInput,
+} from '../combat/inputs/combatInputs';
 
 /** 一个干员按原生技能定义顺序进入运行时的完整程序。 */
 export interface CombatOperatorProgram extends CombatOperatorIdentity {
@@ -151,7 +174,6 @@ export interface OperatorControlConfiguration {
     readonly operatorId: string | null;
   }[];
 }
-
 
 /** 按实体读取干员的静态身份，动作不能从伤害元素或技能种类反推这些字段。 */
 export interface CombatOperatorIdentity {

@@ -70,7 +70,10 @@ export class EditorSimulation {
     return this.#battle.readOpeningAttributes(scenario);
   }
 
-  diagnoseExecution(scenario: ScenarioDocument, trace: ActionExecutionTrace): StandardPlayerDamageScenarioResult {
+  diagnoseExecution(
+    scenario: ScenarioDocument,
+    trace: ActionExecutionTrace,
+  ): StandardPlayerDamageScenarioResult {
     return this.#battle.diagnoseExecution(scenario, trace);
   }
 
@@ -213,8 +216,9 @@ export class EditorSimulation {
     offsetFrames: number,
     options: BattleInputReplayOptions,
   ) {
-    return projectBattleInputRecording(scenario, recording, offsetFrames, options,
-      pass => this.#battle.replay(pass));
+    return projectBattleInputRecording(scenario, recording, offsetFrames, options, pass =>
+      this.#battle.replay(pass),
+    );
   }
 
   async simulate(

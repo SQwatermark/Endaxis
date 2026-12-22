@@ -37,9 +37,10 @@ describe('active consumable input', () => {
       },
     );
 
-    const result = simulateFixture({scenario,
-endFrame: 11,
-options: {
+    const result = simulateFixture({
+      scenario,
+      endFrame: 11,
+      options: {
         index: gameDataRepository,
         resources: {
           sharedSpGain: { baseGainEfficiency: 1 },
@@ -47,7 +48,8 @@ options: {
           ultimateEnergySystemUnlocked: true,
           normalSkillUltimateEnergy: { selfGainPerSp: 0.065, otherGainPerSp: 0.065 },
         },
-      }});
+      },
+    });
 
     expect(
       result.receiptEntries

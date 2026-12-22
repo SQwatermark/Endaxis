@@ -24,7 +24,7 @@ import { placeSkillGroup } from '../../application/editor/skillGroupPlacement';
 import { validateComboSkillConditions } from '../game-data/validateComboSkillConditions';
 import type { OperatorDefinition } from '../game-data/operatorDefinition';
 import { compileScenarioRuntimeAssembly } from './compileScenarioRuntimeAssembly';
-import {createNodeBattle} from '../../application/simulation/nodeSimulation';
+import { createNodeBattle } from '../../application/simulation/nodeSimulation';
 import type { ComboSkillConditionDefinition } from '../../../packages/game-data-contract/src/operators.ts';
 import { ActionGraphDefinitionRepository } from './actionGraphDefinitionRepository';
 import { compileOperatorComboSkillConditions } from './compileOperatorComboSkillConditions';
@@ -281,12 +281,18 @@ describe('原生条件经正式项目定义进入实际附着', () => {
             binding => binding.program.skillType === 'comboSkill',
           ) ?? false,
         ).toBe(actualCombo);
-        const {receiptEntries}=createNodeBattle(repository,restoredScenario,actualCombo?600:30).run();
-        expect(receiptEntries.some(entry=>entry.event==='ComboWindowOpened' && entry.sourceId==='owner')).toBe(true);
-        if(actualCombo){
-          expect(
-            receiptEntries.some(entry => entry.event === 'ComboWindowConsumed'),
-          ).toBe(true);
+        const { receiptEntries } = createNodeBattle(
+          repository,
+          restoredScenario,
+          actualCombo ? 600 : 30,
+        ).run();
+        expect(
+          receiptEntries.some(
+            entry => entry.event === 'ComboWindowOpened' && entry.sourceId === 'owner',
+          ),
+        ).toBe(true);
+        if (actualCombo) {
+          expect(receiptEntries.some(entry => entry.event === 'ComboWindowConsumed')).toBe(true);
           expect(
             receiptEntries.some(entry => entry.event === 'ComboWindowUnavailableAtStart'),
           ).toBe(false);

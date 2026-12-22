@@ -15,8 +15,10 @@ function harness() {
   let drag: object | null = null;
   const local = createNodeSimulation(repository);
   const subscribe = local.subscribePerformance.bind(local);
-  vi.spyOn(local,'subscribePerformance').mockImplementation(listener =>
-    subscribe(sample=>listener({...sample,totalMs:duration,simulationMs:duration,projectionMs:0})),
+  vi.spyOn(local, 'subscribePerformance').mockImplementation(listener =>
+    subscribe(sample =>
+      listener({ ...sample, totalMs: duration, simulationMs: duration, projectionMs: 0 }),
+    ),
   );
   const background = createNodeSimulation(repository);
   const workerRun = vi.fn((s: ScenarioDocument, end: number) => background.simulate(s, end));

@@ -319,8 +319,8 @@ describe('公共 Buff 和装备定义的优化入口', () => {
         },
         new ActionGraphDefinitionRepository(),
       );
-      expect(compiled.blackboard??{}).toEqual({});
-      expect(compiled.eventHandlers).toHaveLength(entry.eventHandlers?.length??0);
+      expect(compiled.blackboard ?? {}).toEqual({});
+      expect(compiled.eventHandlers).toHaveLength(entry.eventHandlers?.length ?? 0);
       expect(Boolean(compiled.enableSequence)).toBe(Boolean(entry.enableSequence));
       expect(Boolean(compiled.initializationSequence)).toBe(Boolean(entry.initializationSequence));
     }

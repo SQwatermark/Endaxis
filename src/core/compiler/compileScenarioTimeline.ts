@@ -13,10 +13,7 @@ import type { CompileUpgradeEntry } from './compileOperatorUpgrades';
  * 基于干员模板的完整 `customDefinition` 会直接参与编译；只有不携带战斗定义的自由展示块失败。
  */
 import type { SkillInputGroup } from '../combat/inputs/combatInputs';
-import type {
-  CombatOperatorProgram,
-  CombatSkillCastProgram,
-} from './scenarioProgram';
+import type { CombatOperatorProgram, CombatSkillCastProgram } from './scenarioProgram';
 import type { ScheduledSkillInput } from '../combat/inputs/combatInputs';
 import type { CommonDefinitionSource } from '../game-data/gameDataRepository';
 import type {

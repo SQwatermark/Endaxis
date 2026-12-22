@@ -23,6 +23,8 @@ if (
 }
 
 /** 这些实体槽位的持续时间随全局时间缩放。 */
-export const globalTimeDilationSlots: ReadonlySet<string>=new Set(
-    TIME_DILATION_SLOT_SPECIAL_CONFIGS.filter(item => item.influencesDuration).map(item => requireGameplayTag(item.entitySlot)),
+export const globalTimeDilationSlots: ReadonlySet<string> = new Set(
+  TIME_DILATION_SLOT_SPECIAL_CONFIGS.filter(item => item.influencesDuration).map(item =>
+    requireGameplayTag(item.entitySlot),
+  ),
 );

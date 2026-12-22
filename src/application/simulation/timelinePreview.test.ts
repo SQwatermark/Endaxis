@@ -29,10 +29,7 @@ beforeAll(async () => {
   const repository = await createProjectGameDataRepository([{ operatorSlug: 'minghe' }]);
   source = mingheThunderScenario(repository);
   source.battle.durationFrames = 1200;
-  full = await createNodeSimulation(repository).simulate(
-    source,
-    source.battle.durationFrames,
-  );
+  full = await createNodeSimulation(repository).simulate(source, source.battle.durationFrames);
 });
 
 function bridge() {

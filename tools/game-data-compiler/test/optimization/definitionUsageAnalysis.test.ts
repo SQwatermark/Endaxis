@@ -385,7 +385,7 @@ describe('黑板用途的读取对象', () => {
         operator: 'lessOrEqual',
         value: { kind: 'constant', value: 1 },
       } satisfies CombatCondition;
-      const createsPoint=query.kind==='fixedPoint';
+      const createsPoint = query.kind === 'fixedPoint';
       expect(
         analyzeStepUsage({
           kind: 'storeShieldValue',
@@ -457,8 +457,8 @@ describe('黑板用途的读取对象', () => {
         types: ['fracture'],
         outputKey: 'saved',
       } satisfies CombatCondition,
-  },
-  ])('$condition.kind 的保存键同时具有读写语义', ({condition})=>{
+    },
+  ])('$condition.kind 的保存键同时具有读写语义', ({ condition }) => {
     const usage = analyzeConditionUsage(condition);
     expect(usage.reads).toEqual(new Set(['saved']));
     expect(usage.writes).toEqual(new Set(['saved']));
@@ -481,8 +481,15 @@ describe('黑板用途的读取对象', () => {
       kind: 'storeCurrentTimelineFrame',
       parameters: { outputKey: 'saved' },
     };
-    const save=(blackboard:Record<string,number>)=>readAfter({graph:{nodes:{step:{action:step,next:null}}},entry:{$sequence:'step'}},['saved'],true,blackboard,7);
-    expect(save({saved:7.000001})).toEqual([Math.fround(7.000001)]);
+    const save = (blackboard: Record<string, number>) =>
+      readAfter(
+        { graph: { nodes: { step: { action: step, next: null } } }, entry: { $sequence: 'step' } },
+        ['saved'],
+        true,
+        blackboard,
+        7,
+      );
+    expect(save({ saved: 7.000001 })).toEqual([Math.fround(7.000001)]);
     expect(save({})).toEqual([7]);
     const usage = analyzeStepUsage(step);
     expect(usage.reads).toEqual(new Set(['saved']));
@@ -507,8 +514,12 @@ describe('黑板用途的读取对象', () => {
     expect(analyzeStepUsage(strict).mayThrow).toBe(true);
     expect(analyzeStepUsage(fallback).mayThrow).toBe(false);
     expect(analyzeStepUsage(fallback).reads).toEqual(new Set(['input', 'saved']));
-    const run=(action:CombatStepForKind<'modifyActionValue'>)=>readAfter({graph:{nodes:{step:{action,next:null}}},entry:{$sequence:'step'}},['saved']);
-    expect(()=>run(strict)).toThrow("'input' is missing");
+    const run = (action: CombatStepForKind<'modifyActionValue'>) =>
+      readAfter(
+        { graph: { nodes: { step: { action, next: null } } }, entry: { $sequence: 'step' } },
+        ['saved'],
+      );
+    expect(() => run(strict)).toThrow("'input' is missing");
     expect(run(fallback)).toEqual([7]);
   });
 

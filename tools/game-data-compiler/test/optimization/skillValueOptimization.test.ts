@@ -206,9 +206,11 @@ describe('技能黑板和算术写入裁剪', () => {
     expect(actions.some(action => action.kind === 'createSpatialPointTargets')).toBe(dynamic);
     if (!dynamic) expect(result.blackboard).not.toHaveProperty('distance');
     if (dynamic) {
-      const point=actions.find(action=>action.kind==='createSpatialPointTargets');
+      const point = actions.find(action => action.kind === 'createSpatialPointTargets');
       expect(point?.parameters.count).toEqual(board('distance'));
-      expect(actions.filter(a=>a.kind==='modifyActionValue').map(a=>a.parameters.value)).toEqual(expect.arrayContaining([literal(3),literal(4)]));
+      expect(
+        actions.filter(a => a.kind === 'modifyActionValue').map(a => a.parameters.value),
+      ).toEqual(expect.arrayContaining([literal(3), literal(4)]));
     }
   });
 
@@ -216,7 +218,8 @@ describe('技能黑板和算术写入裁剪', () => {
     const input = skill(
       nodes => [
         {
-    startFrame:0, endFrame:45,
+          startFrame: 0,
+          endFrame: 45,
           sequence: chain(nodes, 'main', [
             {
               kind: 'playAnimation',

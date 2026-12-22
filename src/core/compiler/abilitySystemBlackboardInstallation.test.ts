@@ -31,7 +31,7 @@ describe('公共模板黑板安装投影', () => {
       EntityBB_ult_hit: 0,
       EntityBB_wisd_greater_will: 1,
     });
-    expect(compiled.comboConditionInitialValues).toEqual({consumed_layer:0,consumed_type:0});
+    expect(compiled.comboConditionInitialValues).toEqual({ consumed_layer: 0, consumed_type: 0 });
   });
 
   it('禁用条件板与启用空板不同，源声明仍完整保留', () => {

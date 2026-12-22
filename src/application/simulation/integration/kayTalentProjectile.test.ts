@@ -8,14 +8,14 @@ it('小刻天赋 2 收到触发 Buff 后执行掉落物投射回调，恢复切�
   const scenario = kayProjectileScenario();
   const session = createNodeBattle(gameDataRepository, scenario);
   session.advance(5);
-  const uninterrupted = restoreAndAdvance(session,70);
-    expect(session.collectResult().receiptEntries).toContainEqual(
-      expect.objectContaining({
-        event: 'AbilityEntitySpawned',
-        data: expect.objectContaining({
-          abilityEntityId: 'abilityentity_chr_0040_sweetpie_ult_weapon_2_leave',
-        }),
+  const uninterrupted = restoreAndAdvance(session, 70);
+  expect(session.collectResult().receiptEntries).toContainEqual(
+    expect.objectContaining({
+      event: 'AbilityEntitySpawned',
+      data: expect.objectContaining({
+        abilityEntityId: 'abilityentity_chr_0040_sweetpie_ult_weapon_2_leave',
       }),
-    );
+    }),
+  );
   expect(uninterrupted).toEqual(session.collectResult());
 });

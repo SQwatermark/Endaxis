@@ -17,6 +17,10 @@ describe('敌人时间线状态', () => {
         0,
       ),
     ).toThrow('presenceChanges[1].frame');
-    expect(compileEnemyLifecycle(undefined,-60)).toEqual({spawnFrame:-60,deathFrame:null,presenceChanges:[]});
+    expect(compileEnemyLifecycle(undefined, -60)).toEqual({
+      spawnFrame: -60,
+      deathFrame: null,
+      presenceChanges: [],
+    });
   });
 });

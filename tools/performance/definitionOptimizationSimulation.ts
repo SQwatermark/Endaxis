@@ -5,7 +5,10 @@ import { firstScenarioEnemy } from '../../src/core/project/level';
  */
 import { createHash } from 'node:crypto';
 import { gameDataRepository } from '../../src/data/gameDataRepository.ts';
-import { createNodeBattle, createNodeSimulation } from '../../src/application/simulation/nodeSimulation.ts';
+import {
+  createNodeBattle,
+  createNodeSimulation,
+} from '../../src/application/simulation/nodeSimulation.ts';
 import type { ScenarioSimulationRun } from '../../src/application/simulation/editorSimulation.ts';
 import { createEmptyScenario } from '../../src/core/project/createProject.ts';
 import { listOperatorSkillDefinitionBindings } from '../../src/core/game-data/operatorSkillDefinitions.ts';
@@ -58,9 +61,7 @@ export function encodeOptimizationFacts(value: unknown): string {
   }
 }
 
-export function optimizationSimulationService(
-  index: GameDataRepository = gameDataRepository,
-) {
+export function optimizationSimulationService(index: GameDataRepository = gameDataRepository) {
   return createNodeSimulation(index);
 }
 

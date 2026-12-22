@@ -156,12 +156,18 @@ describe('DoOnce 原生动作边界', () => {
     },
   );
 
-  it('两个 DoOnce 独立生效，每次施法各有两次技力回复',()=>{
-    const {entry,graph}=compile(parse(sequence([once(),once()])));
-    const result=graphBattle(extractGraphDataNodes(graph),{
-      entry:entry.$sequence!,blackboard:{atb:5},starts:[0,30]
+  it('两个 DoOnce 独立生效，每次施法各有两次技力回复', () => {
+    const { entry, graph } = compile(parse(sequence([once(), once()])));
+    const result = graphBattle(extractGraphDataNodes(graph), {
+      entry: entry.$sequence!,
+      blackboard: { atb: 5 },
+      starts: [0, 30],
     }).run();
-    expect(result.receiptEntries.filter(e=>e.event==='SpChanged' && (e.frame===0 || e.frame===30)).map(e=>e.frame)).toEqual([0,0,30,30]);
+    expect(
+      result.receiptEntries
+        .filter(e => e.event === 'SpChanged' && (e.frame === 0 || e.frame === 30))
+        .map(e => e.frame),
+    ).toEqual([0, 0, 30, 30]);
   });
 
   it('保留子树，两个原生动作使用不同的实例作用域', () => {

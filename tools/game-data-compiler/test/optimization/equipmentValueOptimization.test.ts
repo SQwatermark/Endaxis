@@ -48,13 +48,26 @@ function chain(
   return { $sequence: actions.length === 0 ? null : `${prefix}-0` };
 }
 
-function executeContribution(definition:GearSetDefinition) {
-  const gearSet=extractDefinitionDataNodes<Contract.GearSetDefinition>(definition);
-  const battle=graphBattle({nodes:{entry:{
-    action:{kind:'dealDamage',parameters:{damageType:'physical',attackScale:1,tags:['normalSkill']}},
-    next:null,
-  }}},{gearSet});
-  return battle.run().receiptEntries.filter(e=>e.event==='SpChanged').map(e=>e.data?.baseValue);
+function executeContribution(definition: GearSetDefinition) {
+  const gearSet = extractDefinitionDataNodes<Contract.GearSetDefinition>(definition);
+  const battle = graphBattle(
+    {
+      nodes: {
+        entry: {
+          action: {
+            kind: 'dealDamage',
+            parameters: { damageType: 'physical', attackScale: 1, tags: ['normalSkill'] },
+          },
+          next: null,
+        },
+      },
+    },
+    { gearSet },
+  );
+  return battle
+    .run()
+    .receiptEntries.filter(e => e.event === 'SpChanged')
+    .map(e => e.data?.baseValue);
 }
 
 describe('有运行入口的装备贡献按键裁剪初值', () => {
@@ -104,9 +117,7 @@ describe('有运行入口的装备贡献按键裁剪初值', () => {
       'secondValue',
     ]);
     expect(executeContribution(input)).toEqual([2, 3, 4]);
-    expect(executeContribution(applied.definition)).toEqual(
-      executeContribution(input),
-    );
+    expect(executeContribution(applied.definition)).toEqual(executeContribution(input));
     const report = finalizeGearSetDefinition(input, 'report');
     expect(report.definition).toEqual(extractDefinitionDataNodes(input));
     expect(report.report.equipmentValues).toEqual(applied.report.equipmentValues);
@@ -158,10 +169,15 @@ describe('有运行入口的装备贡献按键裁剪初值', () => {
     };
     const result = finalizeGearSetDefinition(input);
     expect(result.definition.blackboard).toEqual({ written: 3.000001 });
-    const observe=(source:GearSetDefinition)=>executeContribution({
-      ...source, eventHandlers:[{key:'read',event:hit,sequence:{$sequence:'read'}}],
-      actionGraph:{main:{nodes:{...nodes,read:{action:spend('written'),next:null}}},macros:{}},
-    });
+    const observe = (source: GearSetDefinition) =>
+      executeContribution({
+        ...source,
+        eventHandlers: [{ key: 'read', event: hit, sequence: { $sequence: 'read' } }],
+        actionGraph: {
+          main: { nodes: { ...nodes, read: { action: spend('written'), next: null } } },
+          macros: {},
+        },
+      });
     expect(observe(input)).toEqual([Math.fround(3.000001)]);
     expect(observe(result.definition)).toEqual(observe(input));
     expect(result.definition.initializationSequence).toEqual(input.initializationSequence);

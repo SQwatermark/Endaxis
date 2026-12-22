@@ -1,6 +1,6 @@
-import {createNodeBattle,createNodeSimulation} from './nodeSimulation';
-import {gameDataRepository} from '../../data/gameDataRepository';
-import {restoreAndAdvance} from './testSupport/battleFixture';
+import { createNodeBattle, createNodeSimulation } from './nodeSimulation';
+import { gameDataRepository } from '../../data/gameDataRepository';
+import { restoreAndAdvance } from './testSupport/battleFixture';
 
 import { RECEIPT_BATCH_SIZE } from './scenarioSimulationInputs';
 import { createReceiptPrefixLookup } from '../../core/combat/receipt/combatReceiptHistory';
@@ -93,8 +93,8 @@ function createTwoOperatorComboScenario(): {
   return { scenario, attacker };
 }
 
-function createService(now?:()=>number) {
-  return createNodeSimulation(testIndex,now);
+function createService(now?: () => number) {
+  return createNodeSimulation(testIndex, now);
 }
 const testIndex = {
   ...gameDataRepository,
@@ -182,9 +182,9 @@ describe('EditorSimulation', () => {
       source: { kind: 'operatorSkill', skillGroupKey: 'battleSkill', skillKey: skill.key },
       customDefinition: skill,
     });
-    const original=createNodeBattle(testIndex,scenario);
+    const original = createNodeBattle(testIndex, scenario);
     original.advance(11);
-    const uninterrupted=restoreAndAdvance(original,14);
+    const uninterrupted = restoreAndAdvance(original, 14);
     expect(original.collectResult()).toEqual(uninterrupted);
   });
 
@@ -544,7 +544,7 @@ describe('EditorSimulation', () => {
       ids: { allocate: () => 'cast:service-graph' },
     }).scenario;
     scenario.tracks[0]!.initialState.maxUltimateEnergyOverride = 100;
-    const graphService=createNodeSimulation({...testIndex,getOperator:()=>definition});
+    const graphService = createNodeSimulation({ ...testIndex, getOperator: () => definition });
     const graph = await graphService.simulate(scenario, 4);
     expect(graph.receiptEntries.some(entry => entry.event === 'SkillInputProcessed')).toBe(true);
     expect(graph.enemyVitals.finalPoise).toBeLessThan(graph.enemyVitals.initialPoise);
@@ -582,11 +582,14 @@ describe('EditorSimulation', () => {
       { effectId: 'project:globalEffect:critical-a', enabled: true },
       { effectId: 'project:globalEffect:critical-b', enabled: false },
     ];
-    const service=createNodeSimulation({...testIndex,getGlobalEffect:id=>effects.find(e=>e.id===id)??null});
-    function check(rate:number){
-      const {operators}=service.readOpeningAttributes(scenario);
+    const service = createNodeSimulation({
+      ...testIndex,
+      getGlobalEffect: id => effects.find(e => e.id === id) ?? null,
+    });
+    function check(rate: number) {
+      const { operators } = service.readOpeningAttributes(scenario);
       expect(operators.size).toBe(2);
-      for(const op of operators.values()){
+      for (const op of operators.values()) {
         expect(op.criticalRate).toBeCloseTo(rate);
         expect(op.comboSkillCooldownMultiplier).toBeCloseTo(0.5);
       }
@@ -615,8 +618,8 @@ describe('EditorSimulation', () => {
       ],
     };
 
-    const service=createService();
-    const panel=service.readOpeningAttributes(scenario);
+    const service = createService();
+    const panel = service.readOpeningAttributes(scenario);
     expect(panel.operators.size).toBe(2);
     for (const [id, attributes] of panel.operators) {
       expect(attributes.criticalRate).toBeCloseTo(0.35);
@@ -624,7 +627,11 @@ describe('EditorSimulation', () => {
       expect(attributes.PhysicalAndSpellInflictionEnhance).toBeCloseTo(50);
       expect(attributes.UltimateSpGainScalar).toBeCloseTo(1.2);
       expect(attributes.comboSkillCooldownMultiplier).toBeCloseTo(0.64);
-      expect(panel.operatorModifiers.get(id)?.filter(m=>m.buffId==='scenario:custom-values' && m.attribute==='criticalRate')).toHaveLength(1);
+      expect(
+        panel.operatorModifiers
+          .get(id)
+          ?.filter(m => m.buffId === 'scenario:custom-values' && m.attribute === 'criticalRate'),
+      ).toHaveLength(1);
     }
   });
 
@@ -722,7 +729,10 @@ describe('EditorSimulation', () => {
       startFrame: 31,
       ids,
     }).scenario;
-    const service=createNodeSimulation({...testIndex, getOperator:slug=> slug===attacker.slug ? attacker : testIndex.getOperator(slug)});
+    const service = createNodeSimulation({
+      ...testIndex,
+      getOperator: slug => (slug === attacker.slug ? attacker : testIndex.getOperator(slug)),
+    });
 
     const run = await service.simulate(withCombo, 90);
     const opened = run.receiptEntries.find(entry => entry.event === 'ComboWindowOpened');
@@ -759,7 +769,7 @@ describe('EditorSimulation', () => {
       startFrame: 40,
       ids,
     }).scenario;
-    const service=createService();
+    const service = createService();
     const run = await service.simulate(second, 120);
 
     const bursts = run.receiptEntries.filter(
@@ -782,9 +792,9 @@ describe('EditorSimulation', () => {
     unsubscribe();
 
     expect(samples).toHaveLength(2);
-    for (const sample of samples){
+    for (const sample of samples) {
       expect(sample.outcome).toBe('completed');
-      expect(sample.totalMs).toBe(sample.simulationMs+sample.projectionMs);
+      expect(sample.totalMs).toBe(sample.simulationMs + sample.projectionMs);
       expect(sample.totalMs).toBeGreaterThan(0);
     }
   });
@@ -861,5 +871,4 @@ describe('EditorSimulation', () => {
       expect(await hits(withEarlier)).toEqual(baseline);
     },
   );
-
 });

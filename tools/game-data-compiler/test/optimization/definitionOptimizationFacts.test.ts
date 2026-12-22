@@ -3,7 +3,6 @@ import { createNodeBattle } from '../../../../src/application/simulation/nodeSim
 import { describe, expect, it } from 'vitest';
 import { gameDataRepository } from '../../../../src/data/gameDataRepository.ts';
 import {
-
   encodeOptimizationFacts,
   optimizationSimulationFacts,
   optimizationSimulationScenario,
@@ -77,14 +76,14 @@ describe('优化对照的事实摘要', () => {
   });
 
   it('随机抽样次数随战斗推进，恢复切面时回到原有计数并重放同一结果', () => {
-    const scenario=optimizationSimulationScenario(gameDataRepository.getOperator('si')!,1,0);
-    scenario.battle.random={mode:'sampled',globalSeed:17};
-    const battle=createNodeBattle(gameDataRepository,scenario);
+    const scenario = optimizationSimulationScenario(gameDataRepository.getOperator('si')!, 1, 0);
+    scenario.battle.random = { mode: 'sampled', globalSeed: 17 };
+    const battle = createNodeBattle(gameDataRepository, scenario);
     battle.advance(0);
-    const start=battle.sampleCounts();
-    const cut=battle.save();
-    const expected=battle.run();
-    const counts=battle.sampleCounts();
+    const start = battle.sampleCounts();
+    const cut = battle.save();
+    const expected = battle.run();
+    const counts = battle.sampleCounts();
     expect(counts.critical).toBeGreaterThan(start.critical);
     battle.restore(cut);
     expect(battle.sampleCounts()).toEqual(start);

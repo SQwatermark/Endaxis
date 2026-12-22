@@ -66,8 +66,8 @@ it('失温叠满中断技能，冻结切面恢复后仅由对应属性的队友�
   ).toBe(true);
   for (const checkpoint of [cold, frozen]) {
     session.restore(checkpoint);
-session.advance(450);
-expect(session.collectResult()).toEqual(result);
+    session.advance(450);
+    expect(session.collectResult()).toEqual(result);
   }
 });
 
@@ -101,8 +101,8 @@ it('受控回血合约按敌人生命账本治疗，冻结后的切面保持治�
   }
   expect(heals.some(heal => Number(heal.data?.actualHealing) > 0)).toBe(true);
   session.restore(checkpoint);
-session.advance(240);
-expect(session.collectResult()).toEqual(result);
+  session.advance(240);
+  expect(session.collectResult()).toEqual(result);
 });
 
 it.each([0, 1])('萤石终结技按正式天赋配置驱散合约寒冷，切面恢复一致：天赋 %i', talent => {
@@ -135,6 +135,6 @@ it.each([0, 1])('萤石终结技按正式天赋配置驱散合约寒冷，切面
     cold.some(entry => entry.event === 'BuffFinished' && entry.data?.reason === 'dispelled'),
   ).toBe(talent === 1);
   session.restore(checkpoint);
-session.advance(260);
-expect(session.collectResult()).toEqual(result);
+  session.advance(260);
+  expect(session.collectResult()).toEqual(result);
 });

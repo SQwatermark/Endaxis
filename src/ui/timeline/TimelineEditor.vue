@@ -1679,7 +1679,8 @@ const simulationService = new WorkerScenarioSimulationService(
 const timelinePreview = new InteractiveTimelinePreview(
   simulationService,
   async () => {
-    const { createEditorSimulationService } = await import('../../application/simulation/editorSimulationService');
+    const { createEditorSimulationService } =
+      await import('../../application/simulation/editorSimulationService');
     return createEditorSimulationService(editorGameDataRepository);
   },
   () => activeTimelineItemMove(interactionSession),

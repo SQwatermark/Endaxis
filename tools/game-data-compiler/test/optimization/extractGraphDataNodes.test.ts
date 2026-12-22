@@ -103,12 +103,17 @@ it.each(['off', 'report'] as const)(
       'conditionNode',
       'conditionNode',
     ]);
-    for (const count of [0,1]) {
-      const battle=graphBattle(graph,{blackboard:{count},endFrame:3,scheduledSequences:[
-        {startFrame:0,sequence:{$sequence:'branch'}},{startFrame:1,sequence:{$sequence:'second'}}
-      ]});
+    for (const count of [0, 1]) {
+      const battle = graphBattle(graph, {
+        blackboard: { count },
+        endFrame: 3,
+        scheduledSequences: [
+          { startFrame: 0, sequence: { $sequence: 'branch' } },
+          { startFrame: 1, sequence: { $sequence: 'second' } },
+        ],
+      });
       battle.run();
-      expect(battle.sampleCounts().probability).toBe(count*2);
+      expect(battle.sampleCounts().probability).toBe(count * 2);
     }
     expect(source.nodes.branch!.action).not.toEqual(graph.nodes.branch!.action);
   },

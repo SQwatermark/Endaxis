@@ -3,7 +3,10 @@
  * Buff 必须修改这里的原生系数属性；伤害快照再从同一实例读取动态攻击。
  */
 import { type OperatorAttribute } from '../../game-data/operatorDefinition';
-import { MAIN_ATTRIBUTE_ATTACK_FACTOR, SECONDARY_ATTRIBUTE_ATTACK_FACTOR } from '../../game-data/battleConstants';
+import {
+  MAIN_ATTRIBUTE_ATTACK_FACTOR,
+  SECONDARY_ATTRIBUTE_ATTACK_FACTOR,
+} from '../../game-data/battleConstants';
 import { type DamageScaleAttributeKey } from '../damage/damageScaleAttributes';
 
 export const ATTACK_FACTOR_ATTRIBUTE_BY_OPERATOR_ATTRIBUTE = {

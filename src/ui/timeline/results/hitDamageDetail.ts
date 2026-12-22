@@ -12,7 +12,10 @@ import { POISE_BREAK_BUFF_ID } from '../../../core/combat/status/poiseBuffs';
 import { isPhysicalInflictionDamage } from '../../../core/combat/damage/damageDecorationGroups';
 import { classifyDamageTags } from '../../../core/combat/damage/damageScaleAttributes';
 import type { CombatReceiptEntry } from '../../../core/combat/receipt/combatReceipt';
-import type { AppliedDamageModifier,ActionValueCalculation } from '../../../core/combat/receipt/combatFacts';
+import type {
+  AppliedDamageModifier,
+  ActionValueCalculation,
+} from '../../../core/combat/receipt/combatFacts';
 import type { OperatorPanelContributionReceipt } from '../../../core/compiler/resolveOperatorPanel';
 import type { DamageTag } from '../../../core/game-data/operatorDefinition';
 import { hitAttackBreakdown, type AttackBreakdown } from '../../../core/projection/attackBreakdown';

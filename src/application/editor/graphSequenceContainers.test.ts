@@ -339,8 +339,8 @@ it('edited switch rows execute the first float32 match and preserve an empty mat
           ...initial.nodes,
           target: {
             action: {
-              kind:'dealDamage',
-              parameters:{damageType:'physical',attackScale:1,tags:[]},
+              kind: 'dealDamage',
+              parameters: { damageType: 'physical', attackScale: 1, tags: [] },
             },
             next: null,
           },
@@ -369,7 +369,9 @@ it('edited switch rows execute the first float32 match and preserve an empty mat
     withRows(first.actionGraph.main.nodes.source!.action, f, [empty, linked]),
   );
   function hits(current: ActionGraphDefinition) {
-    return graphBattle(current,{entry:'source'}).run().receiptEntries.filter(entry=>entry.event==='DamageApplied');
+    return graphBattle(current, { entry: 'source' })
+      .run()
+      .receiptEntries.filter(entry => entry.event === 'DamageApplied');
   }
   expect(hits(first.actionGraph.main)).toHaveLength(1);
   expect(hits(reordered.actionGraph.main)).toHaveLength(0);

@@ -80,7 +80,7 @@ function project(
   };
 }
 describe('公共 Buff 环境读取', () => {
-  it('按 ID 读取，找不到时返回失败',()=>{
+  it('按 ID 读取，找不到时返回失败', () => {
     const projected = project([
       {
         ...meta,
@@ -102,10 +102,12 @@ describe('公共 Buff 环境读取', () => {
         },
       },
     ]);
-    expect(sequenceOutcome(projected,{lastType:7},'lastType')).toBeUndefined();
-    expect(sequenceOutcome(projected,{lastType:7},'lastType',{
-      'buff.last-type':{stackingType:'unlimited',blackboard:{combotype:2}},
-    })).toBe(200);
+    expect(sequenceOutcome(projected, { lastType: 7 }, 'lastType')).toBeUndefined();
+    expect(
+      sequenceOutcome(projected, { lastType: 7 }, 'lastType', {
+        'buff.last-type': { stackingType: 'unlimited', blackboard: { combotype: 2 } },
+      }),
+    ).toBe(200);
   });
 
   it('从已证明为唯一敌人的命名 Context 读取 Buff 黑板', () => {
@@ -154,7 +156,7 @@ describe('公共 Buff 环境读取', () => {
     ]);
   });
 
-  it('Environment 保留当前 Buff 实例的动态阈值，并在读取前判定',()=>{
+  it('Environment 保留当前 Buff 实例的动态阈值，并在读取前判定', () => {
     const projected = project([rawCount(), rawRead()]);
     expect(projected.steps[0]).toMatchObject({
       parameters: {
@@ -165,7 +167,10 @@ describe('公共 Buff 环境读取', () => {
         },
       },
     });
-    expect(rootActionSteps(projected.compiled()).map(e=>e.kind)).toEqual(['checkCondition','readBuffBlackboard']);
+    expect(rootActionSteps(projected.compiled()).map(e => e.kind)).toEqual([
+      'checkCondition',
+      'readBuffBlackboard',
+    ]);
   });
 
   it.each([
@@ -182,16 +187,20 @@ describe('公共 Buff 环境读取', () => {
     expect(() => project([{ ...rawCount(), ...patch }])).toThrow('unsupported Environment');
   });
 
-  it.each(['Owner','Source'])('按标签读取 %s 首个匹配的 Buff',target=>{
-    const projected=project([rawRead(target)]);
-    const first={stackingType:'unlimited',applyTags:[tagPath],blackboard:{count:2}} as const;
-    const second={...first,blackboard:{count:4}};
-    expect(sequenceOutcome(projected,{copied:-1},'copied',{first,second})).toBe(200);
-    expect(sequenceOutcome(projected,{copied:-1},'copied',{second,first})).toBe(400);
+  it.each(['Owner', 'Source'])('按标签读取 %s 首个匹配的 Buff', target => {
+    const projected = project([rawRead(target)]);
+    const first = {
+      stackingType: 'unlimited',
+      applyTags: [tagPath],
+      blackboard: { count: 2 },
+    } as const;
+    const second = { ...first, blackboard: { count: 4 } };
+    expect(sequenceOutcome(projected, { copied: -1 }, 'copied', { first, second })).toBe(200);
+    expect(sequenceOutcome(projected, { copied: -1 }, 'copied', { second, first })).toBe(400);
   });
 
   it('Tag 无匹配时截断整个序列，不执行后续行为；未知字段和空查询不放行', () => {
-    expect(sequenceOutcome(project([rawRead()]),{copied:4})).toBeUndefined();
+    expect(sequenceOutcome(project([rawRead()]), { copied: 4 })).toBeUndefined();
     expect(() => project([{ ...rawRead(), guessed: true }])).toThrow('guessed');
     expect(() =>
       project([

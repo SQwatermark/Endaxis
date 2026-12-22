@@ -1,6 +1,10 @@
 export { type BuffFinishReason } from '../../../../packages/game-data-contract/src/conditions';
 
-import type { AttributeModifierSlot, DamageScaleSide, DamageScaleZone } from '../../../../packages/game-data-contract/src/modifiers';
+import type {
+  AttributeModifierSlot,
+  DamageScaleSide,
+  DamageScaleZone,
+} from '../../../../packages/game-data-contract/src/modifiers';
 import type { RuntimeTargetRef } from '../../game-data/logicalAbilityEntity';
 
 /** 一项配装贡献的原始定义位置。 */
@@ -85,4 +89,3 @@ export interface BuffReference {
   readonly ownerId: string;
   readonly instanceId: number;
 }
-

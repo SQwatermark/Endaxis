@@ -293,10 +293,10 @@ async function simulate(slug: string, tier: number, sequences: readonly ProbeSeq
   const run = async (definition: WeaponDefinition) =>
     (
       await createNodeSimulation({
-          ...gameDataRepository,
-          getOperator: key => (key === operator.slug ? operator : null),
-          getWeapon: key => (key === slug ? definition : null),
-        }).simulate(scenario, 1100)
+        ...gameDataRepository,
+        getOperator: key => (key === operator.slug ? operator : null),
+        getWeapon: key => (key === slug ? definition : null),
+      }).simulate(scenario, 1100)
     ).receiptEntries;
   return {
     active: await run(weapon),

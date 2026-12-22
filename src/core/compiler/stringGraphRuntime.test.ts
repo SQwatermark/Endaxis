@@ -1,5 +1,5 @@
-import {graphBattle} from '../../application/simulation/testSupport/skillGraphFixture';
-import {restoreAndAdvance} from '../../application/simulation/testSupport/battleFixture';
+import { graphBattle } from '../../application/simulation/testSupport/skillGraphFixture';
+import { restoreAndAdvance } from '../../application/simulation/testSupport/battleFixture';
 import { describe, expect, it } from 'vitest';
 import type {
   ActionGraphDataNode,
@@ -29,13 +29,27 @@ function cast(skillId: ActionStringOperand = reference): ActionGraphStep {
 function graph(action: ActionGraphStep = cast()): ActionGraphDefinition {
   return { nodes: { entry: { action, next: null } }, dataNodes: { read } };
 }
-function grant(buffId:ActionStringOperand=reference):ActionGraphStep{
-  return {kind:'applyBuff',parameters:{ buffs:[{buffId}],targets:{kind:'fixed',target:'caster'},finishByAction:true }};
+function grant(buffId: ActionStringOperand = reference): ActionGraphStep {
+  return {
+    kind: 'applyBuff',
+    parameters: {
+      buffs: [{ buffId }],
+      targets: { kind: 'fixed', target: 'caster' },
+      finishByAction: true,
+    },
+  };
 }
 
-function appliedBuffs(source:ActionGraphDefinition | ActionGraphResourceDefinition, id:string){
-  const buffs=Object.fromEntries([id,'main','macro','child'].map(name=>[name,{stackingType:'unique' as const}]));
-  return graphBattle(source,{entityBlackboard:{id},buffs}).run().receiptEntries.filter(e=>e.event==='BuffApplied'&&Object.hasOwn(buffs,String(e.data?.buffId))).map(e=>e.data?.buffId);
+function appliedBuffs(source: ActionGraphDefinition | ActionGraphResourceDefinition, id: string) {
+  const buffs = Object.fromEntries(
+    [id, 'main', 'macro', 'child'].map(name => [name, { stackingType: 'unique' as const }]),
+  );
+  return graphBattle(source, { entityBlackboard: { id }, buffs })
+    .run()
+    .receiptEntries.filter(
+      e => e.event === 'BuffApplied' && Object.hasOwn(buffs, String(e.data?.buffId)),
+    )
+    .map(e => e.data?.buffId);
 }
 
 describe('字符串数据图绑定与契约边界', () => {
@@ -50,10 +64,10 @@ describe('字符串数据图绑定与契约边界', () => {
         },
       };
     }
-    const request=appliedBuffs(
+    const request = appliedBuffs(
       {
         nodes: {
-          entry:{action:grant({kind:'stringNode',nodeId:'constructor'}),next:null},
+          entry: { action: grant({ kind: 'stringNode', nodeId: 'constructor' }), next: null },
         },
         dataNodes: {
           constructor: { type: 'string', expression: { kind: 'stringNode', nodeId: '0' } } as const,
@@ -91,10 +105,10 @@ describe('字符串数据图绑定与契约边界', () => {
     });
   });
 
-  it('同一表达式按当前黑板读取，不做转换或裁剪',()=>{
-    const source=graph(grant());
-    for(const text of ['parent',' local / 名称 ','changed']){
-      expect(appliedBuffs(source,text)).toEqual([text]);
+  it('同一表达式按当前黑板读取，不做转换或裁剪', () => {
+    const source = graph(grant());
+    for (const text of ['parent', ' local / 名称 ', 'changed']) {
+      expect(appliedBuffs(source, text)).toEqual([text]);
     }
   });
 
@@ -121,12 +135,15 @@ describe('字符串数据图绑定与契约边界', () => {
       macros: {
         main: {
           entry: { $sequence: 'entry' },
-          graph: { ...graph(grant()), dataNodes: { read: { type: 'string', expression: 'macro' } } },
+          graph: {
+            ...graph(grant()),
+            dataNodes: { read: { type: 'string', expression: 'macro' } },
+          },
         },
       },
     };
     expect(validateActionGraphActions(source, 'resource')).toEqual([]);
-    expect(appliedBuffs(source,'other')).toEqual(['main','macro','child']);
+    expect(appliedBuffs(source, 'other')).toEqual(['main', 'macro', 'child']);
     const missing: ActionGraphResourceDefinition = {
       ...source,
       macros: { main: { entry: { $sequence: 'entry' }, graph: { nodes: graph().nodes } } },
@@ -148,7 +165,7 @@ describe('字符串数据图绑定与契约边界', () => {
 });
 
 describe('字符串数据图实际消费与切面恢复', () => {
-  it('从黑板读取 Buff ID 并在当前目录解析',()=>{
+  it('从黑板读取 Buff ID 并在当前目录解析', () => {
     const source = graph({
       kind: 'applyBuff',
       parameters: {
@@ -158,9 +175,14 @@ describe('字符串数据图实际消费与切面恢复', () => {
       },
     });
     expect(validateActionGraphActions(source, 'graph')).toEqual([]);
-    for(const id of ['first','second']){
-      const result=graphBattle(source,{entityBlackboard:{id},buffs:{ first:{stackingType:'unique'},second:{stackingType:'unique'} }}).run();
-      expect(result.receiptEntries.filter(e=>e.event==='BuffApplied'&& e.data?.buffId===id)).toHaveLength(1);
+    for (const id of ['first', 'second']) {
+      const result = graphBattle(source, {
+        entityBlackboard: { id },
+        buffs: { first: { stackingType: 'unique' }, second: { stackingType: 'unique' } },
+      }).run();
+      expect(
+        result.receiptEntries.filter(e => e.event === 'BuffApplied' && e.data?.buffId === id),
+      ).toHaveLength(1);
     }
     const bad = graph({
       kind: 'applyBuff',
@@ -211,13 +233,21 @@ describe('字符串数据图实际消费与切面恢复', () => {
     }
   });
 
-  it('恢复后不重放已施加的 Buff，动作结束时按原实例清理',()=>{
-    const battle=graphBattle(graph(grant()),{entityBlackboard:{id:'original-id'},buffs:{'original-id':{stackingType:'unique'}},endFrame:40});
+  it('恢复后不重放已施加的 Buff，动作结束时按原实例清理', () => {
+    const battle = graphBattle(graph(grant()), {
+      entityBlackboard: { id: 'original-id' },
+      buffs: { 'original-id': { stackingType: 'unique' } },
+      endFrame: 40,
+    });
     battle.advance(2);
-    const result=restoreAndAdvance(battle,40);
+    const result = restoreAndAdvance(battle, 40);
     expect(battle.collectResult()).toEqual(result);
-    const events=result.receiptEntries.filter(e=>e.data?.buffId==='original-id' && (e.event==='BuffApplied'||e.event==='BuffFinished'));
-    expect(events.map(e=>e.event)).toEqual(['BuffApplied','BuffFinished']);
+    const events = result.receiptEntries.filter(
+      e =>
+        e.data?.buffId === 'original-id' &&
+        (e.event === 'BuffApplied' || e.event === 'BuffFinished'),
+    );
+    expect(events.map(e => e.event)).toEqual(['BuffApplied', 'BuffFinished']);
     expect(events[0]!.targetId).toBe(events[1]!.targetId);
   });
 });

@@ -72,8 +72,8 @@ describe('公共 Buff 点燃投影', () => {
     ]);
   });
 
-  it('没有匹配的点燃响应时仍能继续执行后续动作',()=>{
-    expect(sequenceOutcome(project([rawIgnite()]),{})).toBe(100);
+  it('没有匹配的点燃响应时仍能继续执行后续动作', () => {
+    expect(sequenceOutcome(project([rawIgnite()]), {})).toBe(100);
   });
 
   it('Target 复用当前动作输入目标，忽略不参与原生解析的序列化组名', () => {

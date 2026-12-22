@@ -38,7 +38,7 @@ function marker(id: string, frame: number, delay?: number) {
 }
 
 function simulate(value: ScenarioDocument, frame: number) {
-  return createNodeBattle(gameDataRepository,value,frame).run();
+  return createNodeBattle(gameDataRepository, value, frame).run();
 }
 
 describe('闪避输入、恢复与连续组集成', () => {
@@ -58,8 +58,7 @@ describe('闪避输入、恢复与连续组集成', () => {
           parameters: {},
         },
       ];
-      const session =
-        createNodeBattle(gameDataRepository, value);
+      const session = createNodeBattle(gameDataRepository, value);
       session.advance(0);
       const uninterrupted = restoreAndAdvance(session, 10);
       const result = session.collectResult();
@@ -82,16 +81,29 @@ describe('闪避输入、恢复与连续组集成', () => {
     [perlica.slug, 'chr_0004_pelica', 9, 2],
     [rossi.slug, 'chr_0028_wulfa', 9, 2],
   ] as const)('%s 普攻 %s 起手后第 %i 帧闪避，接续 A%i', (slug, key, frame, next) => {
-    const value=scenario();
-    value.tracks[0]=createTestTrack('op',slug,{skillCasts:[
-      skillCast('a1','basicAttack',key+'_attack1',0),
-      skillCast('next','basicAttack',key+'_attack'+next,frame+12)
-    ]});
-    value.markers.push(marker('interrupt',frame));
-    const {receiptEntries}=simulate(value,frame+14);
-    expect(receiptEntries.find(e=>e.event==='DashInputExecuted')?.data).toMatchObject({interruptedCastId:'a1'});
-    expect(receiptEntries).toContainEqual(expect.objectContaining({event:'SkillStarted',data:expect.objectContaining({castId:'next'})}));
-    expect(receiptEntries.some(e=>e.event==='SkillInputResolvedToDifferentSkill' && e.data?.castId==='next')).toBe(false);
+    const value = scenario();
+    value.tracks[0] = createTestTrack('op', slug, {
+      skillCasts: [
+        skillCast('a1', 'basicAttack', key + '_attack1', 0),
+        skillCast('next', 'basicAttack', key + '_attack' + next, frame + 12),
+      ],
+    });
+    value.markers.push(marker('interrupt', frame));
+    const { receiptEntries } = simulate(value, frame + 14);
+    expect(receiptEntries.find(e => e.event === 'DashInputExecuted')?.data).toMatchObject({
+      interruptedCastId: 'a1',
+    });
+    expect(receiptEntries).toContainEqual(
+      expect.objectContaining({
+        event: 'SkillStarted',
+        data: expect.objectContaining({ castId: 'next' }),
+      }),
+    );
+    expect(
+      receiptEntries.some(
+        e => e.event === 'SkillInputResolvedToDifferentSkill' && e.data?.castId === 'next',
+      ),
+    ).toBe(false);
   });
 
   it('极限闪避原生收益保留输入动作的来源路径', () => {
@@ -100,7 +112,7 @@ describe('闪避输入、恢复与连续组集成', () => {
       ...value.markers.filter(marker => marker.kind !== 'dodge'),
       marker('origin', 1, 0),
     ];
-    const runtime=simulate(value,3);
+    const runtime = simulate(value, 3);
     const origins = new CombatObjectOrigins(runtime.receiptEntries);
     const dodge = { kind: 'action', ownerId: 'op', actionId: 'dash:origin' } as const;
     for (const event of [
@@ -141,19 +153,24 @@ describe('闪避输入、恢复与连续组集成', () => {
       marker('old', 1, 0),
       marker('new', 1),
     ];
-    const result=simulate(value,2);
+    const result = simulate(value, 2);
     expect(result.finalResources.sp).toBe(0);
     expect(result.receiptEntries.some(e => e.event === 'PerfectDodgeSkillStarted')).toBe(false);
-    expect(result.receiptEntries.find(e => e.event === 'PerfectDodgeDeclarationForced')?.data)
-        .toMatchObject({dodgeId:'old',dashNotActive:true});
+    expect(
+      result.receiptEntries.find(e => e.event === 'PerfectDodgeDeclarationForced')?.data,
+    ).toMatchObject({ dodgeId: 'old', dashNotActive: true });
   });
 
   it('声明后同帧显式技能接管，也不会丢失隐藏技能的来源标签', () => {
     const value = scenario();
-    value.markers.push(marker('source',1,0));
-    value.tracks[0]!.skillCasts=[skillCast('attack','basicAttack','chr_0004_pelica_attack1',1)];
-    const {receiptEntries}=simulate(value,2);
-    expect(receiptEntries.find(e=>e.event==='PerfectDodgeSkillStarted')?.data?.dodgeId).toBe('source');
+    value.markers.push(marker('source', 1, 0));
+    value.tracks[0]!.skillCasts = [
+      skillCast('attack', 'basicAttack', 'chr_0004_pelica_attack1', 1),
+    ];
+    const { receiptEntries } = simulate(value, 2);
+    expect(receiptEntries.find(e => e.event === 'PerfectDodgeSkillStarted')?.data?.dodgeId).toBe(
+      'source',
+    );
   });
 
   it('对照：普通闪避无技力奖励，零延迟极限闪避有 7 点奖励', () => {
@@ -164,22 +181,29 @@ describe('闪避输入、恢复与连续组集成', () => {
         ...value.markers.filter(marker => marker.kind !== 'dodge'),
         marker('baseline', 1, delay),
       ];
-    const assembly=simulate(value,3);
+      const assembly = simulate(value, 3);
       expect(assembly.finalResources.sp).toBe(delay === undefined ? 0 : 7);
     }
   });
 
-  it.each([0,1,4,8])('在第 %i 帧恢复，闪避起手、成功声明、后续时间膨胀和技能来源均与连续推进一致', frame=>{
-    const value=scenario();
-    value.battle.resourceRules.initialSp=0;
-    value.markers.push(marker('test',1,3));
-    value.tracks[0]!.skillCasts=[skillCast('attack','basicAttack','chr_0004_pelica_attack1',12)];
-    const session=createNodeBattle(gameDataRepository,value,30);
-    session.advance(frame);
-    const uninterrupted=restoreAndAdvance(session,30);
-    expect(session.collectResult()).toEqual(uninterrupted);
-    expect(uninterrupted.receiptEntries.some(e=>e.event==='PerfectDodgeSkillStarted')).toBe(true);
-  });
+  it.each([0, 1, 4, 8])(
+    '在第 %i 帧恢复，闪避起手、成功声明、后续时间膨胀和技能来源均与连续推进一致',
+    frame => {
+      const value = scenario();
+      value.battle.resourceRules.initialSp = 0;
+      value.markers.push(marker('test', 1, 3));
+      value.tracks[0]!.skillCasts = [
+        skillCast('attack', 'basicAttack', 'chr_0004_pelica_attack1', 12),
+      ];
+      const session = createNodeBattle(gameDataRepository, value, 30);
+      session.advance(frame);
+      const uninterrupted = restoreAndAdvance(session, 30);
+      expect(session.collectResult()).toEqual(uninterrupted);
+      expect(uninterrupted.receiptEntries.some(e => e.event === 'PerfectDodgeSkillStarted')).toBe(
+        true,
+      );
+    },
+  );
 
   it('旧闪避延迟成功不能触发新一轮普通闪避', () => {
     const value = scenario();
@@ -189,7 +213,7 @@ describe('闪避输入、恢复与连续组集成', () => {
       marker('old', 1, 10),
       marker('new', 10),
     ];
-    const assembly=simulate(value,12);
+    const assembly = simulate(value, 12);
     expect(assembly.finalResources.sp).toBe(0);
     expect(assembly.receiptEntries.some(e => e.event === 'PerfectDodgeSkillStarted')).toBe(false);
     expect(
@@ -203,7 +227,7 @@ describe('闪避输入、恢复与连续组集成', () => {
       ...value.markers.filter(marker => marker.kind !== 'dodge'),
       marker('expired', 1, 40),
     ];
-    const assembly=simulate(value,45);
+    const assembly = simulate(value, 45);
     expect(
       assembly.receiptEntries.some(
         e =>
@@ -217,7 +241,7 @@ describe('闪避输入、恢复与连续组集成', () => {
   it('闪避执行回执可按 UI 所用的 dodgeId 找到', () => {
     const value = scenario();
     value.markers = [...value.markers.filter(marker => marker.kind !== 'dodge'), marker('ui', 1)];
-    const assembly=simulate(value,2);
+    const assembly = simulate(value, 2);
     expect(assembly.receiptEntries.find(e => e.event === 'DashInputExecuted')?.data?.dodgeId).toBe(
       'ui',
     );
@@ -232,10 +256,10 @@ describe('闪避输入、恢复与连续组集成', () => {
   });
 
   it('Dash 后一帧提交普通攻击应记录输入窗口未开放', () => {
-    const value=scenario();
-    value.markers.push(marker('d1',1));
-    value.tracks[0]!.skillCasts=[skillCast('a1','basicAttack','chr_0004_pelica_attack1',2)];
-    const events=simulate(value,2).receiptEntries.filter(e=>e.frame===2);
+    const value = scenario();
+    value.markers.push(marker('d1', 1));
+    value.tracks[0]!.skillCasts = [skillCast('a1', 'basicAttack', 'chr_0004_pelica_attack1', 2)];
+    const events = simulate(value, 2).receiptEntries.filter(e => e.frame === 2);
     expect(events.find(e => e.event === 'SkillInputBlockedByDashWindow')?.data).toMatchObject({
       attackInputBlocked: true,
       attackTransitionBlocked: true,
@@ -267,7 +291,7 @@ describe('闪避输入、恢复与连续组集成', () => {
         placement: { afterCastId: 'a1' },
       },
     ];
-    const baseline=simulate(value,40);
+    const baseline = simulate(value, 40);
     const nextStart = baseline.receiptEntries.find(
       e => e.event === 'SkillStarted' && e.data?.castId === 'a2',
     )!.frame;
@@ -275,7 +299,7 @@ describe('闪避输入、恢复与连续组集成', () => {
       ...value.markers.filter(marker => marker.kind !== 'dodge'),
       marker('boundary-dash', nextStart),
     ];
-    const withDash=simulate(value,45);
+    const withDash = simulate(value, 45);
     const actual = withDash.receiptEntries.find(
       e => e.event === 'SkillStarted' && e.data?.castId === 'a2',
     )!.frame;

@@ -603,7 +603,8 @@ it('原生角色类型读取和字符串比较保留两次调用，角色表身�
     },
     new Set(),
   );
-    const projected=graph.finish(); const formal=extractGraphDataNodes(projected);
+  const projected = graph.finish();
+  const formal = extractGraphDataNodes(projected);
   expect(
     Object.values(formal.nodes)
       .map(node => node.action.kind)
@@ -614,7 +615,7 @@ it('原生角色类型读取和字符串比较保留两次调用，角色表身�
       .map(node => node.type)
       .sort(),
   ).toEqual(['boolean', 'string']);
-    expect(sequenceOutcome({entry,graph:projected},{})).toBe(100);
+  expect(sequenceOutcome({ entry, graph: projected }, {})).toBe(100);
 });
 
 it.each([false, true])('队友遍历保留独立循环和条件调用，排除 Owner=%s', excludeOwner => {
@@ -669,7 +670,7 @@ it.each([false, true])('队友遍历保留独立循环和条件调用，排除 O
   expect(formal.nodes[action.body.$sequence!]!.action.kind).toBe('checkCondition');
 });
 
-it('队伍遍历保留排除层次，属性读取使用迭代目标',()=>{
+it('队伍遍历保留排除层次，属性读取使用迭代目标', () => {
   const sequence = (actionData: unknown[]) => ({
     actionData,
     onlyExecuteWhenSourceIsMainChar: false,
@@ -709,10 +710,13 @@ it('队伍遍历保留排除层次，属性读取使用迭代目标',()=>{
       .map(node => node.action.kind)
       .sort(),
   ).toEqual(['forEachContextTarget', 'storeCharacterTypeCode']);
-  const loop=formal.nodes[entry.$sequence!]!.action;
-  if(loop.kind!=='forEachContextTarget') throw new Error('expected loop');
-  expect(loop.parameters.targets).toMatchObject({kind:'exclude'});
-  expect(formal.nodes[loop.body.$sequence!]!.action).toMatchObject({kind:'storeCharacterTypeCode',parameters:{target:{kind:'inputTarget'}}});
+  const loop = formal.nodes[entry.$sequence!]!.action;
+  if (loop.kind !== 'forEachContextTarget') throw new Error('expected loop');
+  expect(loop.parameters.targets).toMatchObject({ kind: 'exclude' });
+  expect(formal.nodes[loop.body.$sequence!]!.action).toMatchObject({
+    kind: 'storeCharacterTypeCode',
+    parameters: { target: { kind: 'inputTarget' } },
+  });
 });
 
 it('仍影响返回结果的方向夹角条件拒绝发布，不以零度代算', () => {
@@ -785,7 +789,7 @@ it('仍影响结果的目标朝向检查拒绝发布', () => {
   );
 });
 
-it('距离检查保留运行时目标组查询',()=>{
+it('距离检查保留运行时目标组查询', () => {
   const graph = createActionGraphBuilder<CompiledBuffStepSource>();
   const source = parseKnownNativeActionSequenceSource(
     {
@@ -815,8 +819,12 @@ it('距离检查保留运行时目标组查询',()=>{
   });
   const formal = extractGraphDataNodes(graph.finish());
   expect(Object.values(formal.nodes).map(node => node.action.kind)).toEqual(['checkCondition']);
-  const compiled = createActionGraphCompilation(formal,1).compileEntry(entry,'distance');
-  expect(compiled.graph.nodes.get(compiled.entry!)?.action).toMatchObject({parameters:{condition:{node:{expression:{target:{kind:'context',key:'target'}}}}}});
+  const compiled = createActionGraphCompilation(formal, 1).compileEntry(entry, 'distance');
+  expect(compiled.graph.nodes.get(compiled.entry!)?.action).toMatchObject({
+    parameters: {
+      condition: { node: { expression: { target: { kind: 'context', key: 'target' } } } },
+    },
+  });
 });
 
 it('方向夹角保留为分析动作，未经用途裁剪不得进入正式图', () => {
@@ -910,11 +918,14 @@ it.each([false, true])(
     expect(Object.values(formal.nodes).map(node => node.action.kind)).toEqual([
       'copyContextTargets',
     ]);
-    expect(formal.nodes[entry.$sequence!]!.action).toMatchObject({kind:'copyContextTargets',parameters:{saveToContextKey:'tar'}});
+    expect(formal.nodes[entry.$sequence!]!.action).toMatchObject({
+      kind: 'copyContextTargets',
+      parameters: { saveToContextKey: 'tar' },
+    });
   },
 );
 
-it('实体计数按本次主目标数量更新输出值',()=>{
+it('实体计数按本次主目标数量更新输出值', () => {
   const graph = createActionGraphBuilder<CompiledBuffStepSource>();
   const source = parseKnownNativeActionSequenceSource(
     {
@@ -948,9 +959,9 @@ it('实体计数按本次主目标数量更新输出值',()=>{
     actionSourceTarget: 'caster',
     actionTargetTarget: 'enemy',
   });
-  const projected=graph.finish();
-  expect(Object.values(projected.nodes).map(node=>node.action.kind)).toEqual(['checkCondition']);
-  expect(sequenceOutcome({entry,graph:projected},{count:7},'count')).toBe(100);
+  const projected = graph.finish();
+  expect(Object.values(projected.nodes).map(node => node.action.kind)).toEqual(['checkCondition']);
+  expect(sequenceOutcome({ entry, graph: projected }, { count: 7 }, 'count')).toBe(100);
 });
 
 it('仍影响结果的镜头设置检查拒绝发布', () => {
@@ -1053,7 +1064,7 @@ it('裁空方向分支时删除直接读取条件，但不吞掉未证明无副�
   expect(compile).toThrow('unsupported');
 });
 
-it('武器类型条件保留目标与对应的武器类型掩码',()=>{
+it('武器类型条件保留目标与对应的武器类型掩码', () => {
   const projectionContext = {
     ...TARGET_CONTEXT,
     graph: createActionGraphBuilder<CompiledBuffStepSource>(),
@@ -1093,7 +1104,6 @@ it('武器类型条件保留目标与对应的武器类型掩码',()=>{
   });
   expect(() => parse(128)).toThrow('unknown weapon type mask');
   expect(() => parse('Sword, FutureWeapon')).toThrow('unknown weapon type');
-
 });
 
 it('全局Buff条件保留运行时查询和黑板阈值，不把缺少当前实例折叠为0', () => {

@@ -38,15 +38,18 @@ function compile(types: string[], methods: string[], checkType = true, checkMeth
   return result;
 }
 
-describe('技力事件公共条件的转换',()=>{
-  it('完整来源与方式写入公共协议，空集合与禁用筛选分开表示',()=>{
+describe('技力事件公共条件的转换', () => {
+  it('完整来源与方式写入公共协议，空集合与禁用筛选分开表示', () => {
     const all = compile(['Default', 'NormalAttack', 'PowerAttack', 'Skill'], ['Gain', 'Return']);
     expect(all.sources).toEqual(['default', 'normalAttack', 'powerAttack', 'skill']);
     expect(all.gainKinds).toEqual(['gain', 'refund']);
     const selected = compile(['NormalAttack', 'PowerAttack'], ['Return']);
-    expect(selected).toMatchObject({sources:['normalAttack','powerAttack'],gainKinds:['refund']});
-    expect(compile([],[])).toMatchObject({sources:[],gainKinds:[]});
-    expect(compile(['unused'],['unused'],false,false)).toEqual({kind:'eventSpGainMatch'});
+    expect(selected).toMatchObject({
+      sources: ['normalAttack', 'powerAttack'],
+      gainKinds: ['refund'],
+    });
+    expect(compile([], [])).toMatchObject({ sources: [], gainKinds: [] });
+    expect(compile(['unused'], ['unused'], false, false)).toEqual({ kind: 'eventSpGainMatch' });
   });
   it('启用的未知枚举失败，不能被当作默认来源或无筛选', () => {
     expect(() => compile(['Unknown'], ['Gain'])).toThrow('unsupported GainAtbType');

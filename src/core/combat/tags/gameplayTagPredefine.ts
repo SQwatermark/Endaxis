@@ -1,4 +1,7 @@
-import type { GameplayTagPredefineDefinition, GameplayTagQueryDefinition } from '../../../../packages/game-data-contract/src/gameplayTags';
+import type {
+  GameplayTagPredefineDefinition,
+  GameplayTagQueryDefinition,
+} from '../../../../packages/game-data-contract/src/gameplayTags';
 import { assertGameplayTag, type GameplayTag } from './gameplayTags';
 
 /** 编译技能可用性查询时检查并解析配置中的标签。 */

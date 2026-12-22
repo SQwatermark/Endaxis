@@ -3385,7 +3385,7 @@ describe('主动技能正式时间轴投影', () => {
     const retained = actions[0]!;
     expect(retained.kind).toBe('playAnimation');
     if (retained.kind !== 'playAnimation') throw new Error('missing animation callback');
-    const callback=readResourceActions(result,retained.onEnd);
-    expect(callback.map(step=>step.kind)).toEqual(['finishOwner','checkCondition']);
+    const callback = readResourceActions(result, retained.onEnd);
+    expect(callback.map(step => step.kind)).toEqual(['finishOwner', 'checkCondition']);
   });
 });

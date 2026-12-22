@@ -14,10 +14,7 @@ import { createCombatSources } from '../../ui/timeline/results/publishedBuffSour
 import { getOperatorTalentName } from '../../ui/gameText';
 
 function attributesFor(scenario: ScenarioDocument) {
-  return resolveScenarioBuildAttributes(
-    scenario,
-    createNodeSimulation(gameDataRepository),
-  );
+  return resolveScenarioBuildAttributes(scenario, createNodeSimulation(gameDataRepository));
 }
 
 it.each([false, true])('captures opening combo cooldown multiplier with gear set=%s', withGear => {
@@ -64,11 +61,16 @@ it('uses normal initialization and leaves frame-zero skill inputs pending', () =
   const cast = scenario.tracks[1]!.skillCasts[0]!;
   cast.placement.startFrame = 0;
   cast.presentation = { disabled: false };
-  const battle=createNodeBattle(gameDataRepository,scenario);
+  const battle = createNodeBattle(gameDataRepository, scenario);
   expect(battle.opening().operators).toEqual(attributesFor(scenario).operators);
   expect(battle.receiptCount).toBe(0);
   battle.advance(0);
-  expect(battle.readHistory().toArray().some(entry=>entry.event==='SkillStarted')).toBe(true);
+  expect(
+    battle
+      .readHistory()
+      .toArray()
+      .some(entry => entry.event === 'SkillStarted'),
+  ).toBe(true);
   const original = attributesFor(scenario);
   scenario.tracks[1]!.skillCasts = [];
   expect(attributesFor(scenario)).toEqual(original);
@@ -235,11 +237,11 @@ it('applies enemy contracts without a selected operator', () => {
   const enemyId = firstScenarioEnemy(scenario).id;
   const panel = attributesFor(scenario);
   expect(panel.enemies.get(enemyId)?.PhysicalResistance).toBe(25);
-  const battle=createNodeBattle(gameDataRepository,scenario);
+  const battle = createNodeBattle(gameDataRepository, scenario);
   expect(battle.opening().enemies.get(enemyId)?.PhysicalResistance).toBe(25);
   battle.advance(0);
-  const cut=battle.save();
-  const uninterrupted=battle.run();
+  const cut = battle.save();
+  const uninterrupted = battle.run();
   battle.restore(cut);
   expect(battle.run()).toEqual(uninterrupted);
   battle.release(cut);

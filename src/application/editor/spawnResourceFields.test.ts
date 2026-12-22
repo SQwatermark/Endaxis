@@ -487,8 +487,11 @@ it('matches real runtime assignments precedence and fallback, excluding template
       resolveBlackboardKey(context, 'duration', { mode: 'read', valueType: 'number', fallback: 3 })
         .valid,
     ).toBe(true);
-    const result=graphBattle({nodes:{entry:{action:a,next:null}}},{blackboard:{duration:8}}).run();
-    const spawned=result.receiptEntries.find(entry=>entry.event==='AbilityEntitySpawned');
+    const result = graphBattle(
+      { nodes: { entry: { action: a, next: null } } },
+      { blackboard: { duration: 8 } },
+    ).run();
+    const spawned = result.receiptEntries.find(entry => entry.event === 'AbilityEntitySpawned');
     const expected =
       'stringBlackboardAssignments' in options
         ? 3
@@ -527,16 +530,21 @@ it('runtime inheritance copies direct snapshot values only, even when an entity 
   for (const direct of [{}, { EntityBB_duration: 7 }] as readonly Readonly<
     Record<string, number>
   >[]) {
-    const base=action({
-            blackboard: { EntityBB_duration: 99 },
-            lifetime: {
-              kind: 'limited',
-              durationSeconds: { blackboardKey: 'EntityBB_duration', fallback: 3 },
-},});
-    const spawn={...base,parameters:{...base.parameters,inheritActionBlackboard:true}};
-    const result=graphBattle({nodes:{entry:{action:spawn,next:null}}},{blackboard:direct,entityBlackboard:{ EntityBB_duration:11 }}).run();
-    expect(result.receiptEntries.find(entry=>entry.event==='AbilityEntitySpawned')?.data?.remainingDurationSeconds).toBe(
-      'EntityBB_duration' in direct ? 7 : 3,
-    );
+    const base = action({
+      blackboard: { EntityBB_duration: 99 },
+      lifetime: {
+        kind: 'limited',
+        durationSeconds: { blackboardKey: 'EntityBB_duration', fallback: 3 },
+      },
+    });
+    const spawn = { ...base, parameters: { ...base.parameters, inheritActionBlackboard: true } };
+    const result = graphBattle(
+      { nodes: { entry: { action: spawn, next: null } } },
+      { blackboard: direct, entityBlackboard: { EntityBB_duration: 11 } },
+    ).run();
+    expect(
+      result.receiptEntries.find(entry => entry.event === 'AbilityEntitySpawned')?.data
+        ?.remainingDurationSeconds,
+    ).toBe('EntityBB_duration' in direct ? 7 : 3);
   }
 });

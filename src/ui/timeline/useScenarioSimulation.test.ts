@@ -45,7 +45,7 @@ function historyOf(entries: readonly CombatReceiptEntry[]) {
   return receipt.history.snapshot();
 }
 
-const service=createNodeSimulation(gameDataRepository);
+const service = createNodeSimulation(gameDataRepository);
 
 async function waitFor(predicate: () => boolean, timeoutMs = 1000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
@@ -855,10 +855,7 @@ describe('useScenarioSimulation', () => {
         ids,
       });
       initial = second.scenario;
-      const harness = createHarness(
-        initial,
-        createNodeSimulation(gameDataRepository),
-      );
+      const harness = createHarness(initial, createNodeSimulation(gameDataRepository));
       try {
         const succeeded = await harness.result.simulateNow();
         expect(succeeded, String(harness.result.error.value)).toBe(true);

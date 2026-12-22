@@ -69,7 +69,7 @@ const candidates: readonly GearDefinition[] = batch.definitions;
 if (!candidates.length) throw new Error('empty gear candidate cannot pass coverage');
 const candidateById = new Map(candidates.map(gear => [gear.slug, gear]));
 const index = {
-  ...createGameDataRepository({ revision:'gear-candidate' }),
+  ...createGameDataRepository({ revision: 'gear-candidate' }),
   actionPrograms: new ActionGraphDefinitionRepository(),
   getCommonDefinitionSources: () => [{ id: 'shared', buffDefinitions: commonBuffDefinitions }],
   getOperator: (slug: string) => (slug === perlica.slug ? perlica : null),

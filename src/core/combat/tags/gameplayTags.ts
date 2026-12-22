@@ -1,4 +1,7 @@
-import type { GameplayTag, GameplayTagMatchType } from '../../../../packages/game-data-contract/src/gameplayTags.ts';
+import type {
+  GameplayTag,
+  GameplayTagMatchType,
+} from '../../../../packages/game-data-contract/src/gameplayTags.ts';
 export { assertGameplayTag } from '../../game-data/definitionGuards.ts';
 export type { GameplayTag } from '../../../../packages/game-data-contract/src/gameplayTags.ts';
 

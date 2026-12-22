@@ -3007,7 +3007,7 @@ describe('公共 Buff 运行时投影', () => {
       else {
         const result = compile();
         expect(result).toMatchObject({ entry: { $sequence: null } });
-      expect(compileGraphSequence(result.entry,result.graph).entry).toBeNull();
+        expect(compileGraphSequence(result.entry, result.graph).entry).toBeNull();
       }
     },
   );
@@ -3928,12 +3928,21 @@ describe('公共 Buff 运行时投影', () => {
           ),
         },
       ]);
-      const entry=compileGraphSequence(definition.abilityEventResponses![0]!.sequence, definition.actionGraph!);
-      expect(rootActionSteps(entry)).toContainEqual(expect.objectContaining({
-        kind:'findTargets',parameters:expect.objectContaining({
-          query:expect.objectContaining({kind:'characterTeam',excludeOwner:expectedTarget==='partyExceptCaster'}),
-        })
-      }));
+      const entry = compileGraphSequence(
+        definition.abilityEventResponses![0]!.sequence,
+        definition.actionGraph!,
+      );
+      expect(rootActionSteps(entry)).toContainEqual(
+        expect.objectContaining({
+          kind: 'findTargets',
+          parameters: expect.objectContaining({
+            query: expect.objectContaining({
+              kind: 'characterTeam',
+              excludeOwner: expectedTarget === 'partyExceptCaster',
+            }),
+          }),
+        }),
+      );
     },
   );
 

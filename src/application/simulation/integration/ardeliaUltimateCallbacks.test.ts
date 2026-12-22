@@ -51,8 +51,7 @@ it.each([0, 3])(
       hits.every(e => e.data?.skillMultiplierPercent === 165 && Number(e.data?.expectedDamage) > 0),
     ).toBe(true);
     // 投射物阵营由实例保存；恢复后范围回调仍应找到相同敌人并保留共享标记限频。
-    const session =
-      createNodeBattle(gameDataRepository, scenario);
+    const session = createNodeBattle(gameDataRepository, scenario);
     session.advance(60);
     const uninterrupted = restoreAndAdvance(session, 400);
     expect(uninterrupted.receiptEntries).toEqual(session.collectResult().receiptEntries);

@@ -59,14 +59,16 @@ function freezeResourceCurves(curves: CombatResourceCurves): CombatResourceCurve
 
 /** 重算和续算都只消费快照与不可变回执。 */
 export function collectScenarioResult(
-  snapshot: Pick<StandardPlayerDamageScenarioResult,'frame' | 'finalResources' | 'finalEnemyHealth' | 'enemyVitalsById'> &
-    Pick<EnemyVitalsSimulationResult,'maxHealth' | 'maxPoise' | 'finalPoise'> & {
+  snapshot: Pick<
+    StandardPlayerDamageScenarioResult,
+    'frame' | 'finalResources' | 'finalEnemyHealth' | 'enemyVitalsById'
+  > &
+    Pick<EnemyVitalsSimulationResult, 'maxHealth' | 'maxPoise' | 'finalPoise'> & {
       readonly history: CombatReceiptView;
     },
-  compiled: Pick<
-    CombatRuntimeScenarioOptions,
-    'resources' | 'enemyPrograms' | 'operators'
-  > & {readonly initialFrame:number},
+  compiled: Pick<CombatRuntimeScenarioOptions, 'resources' | 'enemyPrograms' | 'operators'> & {
+    readonly initialFrame: number;
+  },
 ): StandardPlayerDamageScenarioResult {
   const {
     history,

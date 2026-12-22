@@ -86,8 +86,8 @@ describe('公共 Switch 投影', () => {
   it('所有分支为空时仍执行选择，未命中不能被改成成功', () => {
     const result = project([select([option(1, [])], false)]);
     expect(result.steps.map(step => step.kind)).toEqual(['switch']);
-    expect(sequenceOutcome(result,{choice:2})).toBeUndefined();
-    expect(sequenceOutcome(result,{choice:1})).toBe(100);
+    expect(sequenceOutcome(result, { choice: 2 })).toBeUndefined();
+    expect(sequenceOutcome(result, { choice: 1 })).toBe(100);
   });
 
   it('保留动态 choice、重复标签、空分支和嵌套 Switch', () => {
@@ -104,7 +104,7 @@ describe('公共 Switch 投影', () => {
     expect(readActionGraphChain(result.graph, selected.options[1]!.sequence)).toHaveLength(1);
     const nested = readActionGraphChain(result.graph, selected.options[2]!.sequence);
     expect(nested[0]?.kind).toBe('switch');
-    expect(sequenceOutcome(result,{choice:2})).toBe(100);
+    expect(sequenceOutcome(result, { choice: 2 })).toBe(100);
   });
 
   it.each([false, true])(
@@ -115,7 +115,7 @@ describe('公共 Switch 投影', () => {
       if (selected?.kind !== 'switch') throw new Error('missing switch');
       const branch = readActionGraphChain(result.graph, selected.options[0]!.sequence);
       expect(branch.map(step => step.kind)).toEqual(['checkCondition']);
-    expect(selected.parameters.alwaysNext).toBe(alwaysNext);
+      expect(selected.parameters.alwaysNext).toBe(alwaysNext);
     },
   );
 

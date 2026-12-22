@@ -33,9 +33,10 @@ it.each([false, true])('伊冯正式战技 SkillAffix 生命周期 interruption=
       startFrame: 10,
       ids: { allocate: kind => `${kind}:yvonne:interrupt:${++nextInterruptCastId}` },
     }).scenario;
-  const result = simulateFixture({scenario: placed,
-endFrame: 300,
-options: {
+  const result = simulateFixture({
+    scenario: placed,
+    endFrame: 300,
+    options: {
       index: gameDataRepository,
       resources: {
         sharedSpGain: { baseGainEfficiency: 1 },
@@ -43,7 +44,8 @@ options: {
         ultimateEnergySystemUnlocked: true,
         normalSkillUltimateEnergy: { selfGainPerSp: 0.065, otherGainPerSp: 0.065 },
       },
-    }});
+    },
+  });
   const entries = result.receiptEntries;
   const listenerEvents = entries.filter(
     entry => entry.data?.buffId === 'buff_chr_0017_yvonne_normal_skill_listener',
@@ -97,6 +99,6 @@ options: {
   expect(ends[0]!.frame).toBe(interrupted ? 10 : 151);
   const session = createNodeBattle(gameDataRepository, placed, 300);
   session.advance(launches[0]!.frame);
-  const uninterrupted=restoreAndAdvance(session,300);
+  const uninterrupted = restoreAndAdvance(session, 300);
   expect(session.collectResult()).toEqual(uninterrupted);
 });

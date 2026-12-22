@@ -114,7 +114,11 @@ function run(actions: unknown[]) {
     actionSourceTarget: 'caster',
     actionTargetTarget: 'enemy',
   });
-  return sequenceOutcome({entry,graph:builder.finish()},{spatial_only:0,damage_scale:1},'damage_scale');
+  return sequenceOutcome(
+    { entry, graph: builder.finish() },
+    { spatial_only: 0, damage_scale: 1 },
+    'damage_scale',
+  );
 }
 
 describe('空间失败回调自叶向根消去', () => {

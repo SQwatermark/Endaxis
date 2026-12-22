@@ -43,7 +43,7 @@ describe('GameplayTagPredefine 公共转换', () => {
     ).rejects.toThrow('无法解析 GameplayTag ID 123');
     expect(await fs.readFile(output, 'utf8')).toBe('keep previous output');
   });
-  it('预定义标签、禁止施法和免疫查询按原生配置编译',()=>{
+  it('预定义标签、禁止施法和免疫查询按原生配置编译', () => {
     const definition = compileGameplayTagPredefine(
       parseGameplayTagPredefineTableSource(sourceTable(), 'fixture'),
       fixtureGameplayTagRegistry,
@@ -126,7 +126,7 @@ describe('GameplayTagPredefine 公共转换', () => {
     ).toThrow('unexpected fields');
   });
 
-  it('免疫查询保留非精确层级匹配',()=>{
+  it('免疫查询保留非精确层级匹配', () => {
     const definition = compileGameplayTagPredefine(
       parseGameplayTagPredefineTableSource(
         {
@@ -139,7 +139,9 @@ describe('GameplayTagPredefine 公共转换', () => {
       ),
       fixtureGameplayTagRegistry,
     );
-    expect(definition.immunityQueries).toEqual([{tag:statusPath,query:{queryType:'hasAny',tags:['Immune/Physical']}}]);
+    expect(definition.immunityQueries).toEqual([
+      { tag: statusPath, query: { queryType: 'hasAny', tags: ['Immune/Physical'] } },
+    ]);
   });
 
   it('文件生成只替换目标，来源 SHA 仅保留在报告中', async () => {

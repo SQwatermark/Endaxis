@@ -217,12 +217,14 @@ it('标准伤害模拟入口直接执行图干员并得到预期回执', () => {
     ids: { allocate: kind => `${kind}:graph-standard` },
   }).scenario;
   scenario.tracks[0]!.initialState.maxUltimateEnergyOverride = 100;
-  const graph = simulateFixture({endFrame:4,
-scenario,
-options: {
+  const graph = simulateFixture({
+    endFrame: 4,
+    scenario,
+    options: {
       ...standardOptions(),
       index: { ...standardOptions().index, getOperator: () => definition },
-    }});
+    },
+  });
   expect(graph.receiptEntries.some(entry => entry.event === 'SkillInputProcessed')).toBe(true);
   expect(graph.enemyVitals.finalPoise).toBeLessThan(graph.enemyVitals.initialPoise);
 });
@@ -305,15 +307,17 @@ describe('标准入口普通倒地装配', () => {
     }).scenario;
     const options = standardOptions();
     return () =>
-      simulateFixture({scenario,
-endFrame: 15,
-options: {
+      simulateFixture({
+        scenario,
+        endFrame: 15,
+        options: {
           ...options,
           index: {
             ...options.index,
             getOperator: () => definition,
           },
-        }});
+        },
+      });
   }
   it('经项目编译、标准预检与正式入口执行首次破防和再次倒地', () => {
     const result = fixture()();
@@ -937,9 +941,10 @@ function createGeneratedMifuBattleChainScenario() {
 }
 
 function runGeneratedLifengScenario(talentLevel: number) {
-  return simulateFixture({scenario: createGeneratedLifengScenario(talentLevel),
-endFrame: 60,
-options: {
+  return simulateFixture({
+    scenario: createGeneratedLifengScenario(talentLevel),
+    endFrame: 60,
+    options: {
       ...standardOptions(),
       index: {
         ...standardOptions().index,
@@ -951,7 +956,8 @@ options: {
         getGlobalEffect: () => null,
         getCommonBuffDefinitions: () => commonBuffDefinitions,
       },
-    }});
+    },
+  });
 }
 
 describe('战斗结果', () => {
@@ -974,16 +980,18 @@ describe('战斗结果', () => {
       },
     ];
 
-    const result = simulateFixture({scenario,
-endFrame: 3,
-options: {
+    const result = simulateFixture({
+      scenario,
+      endFrame: 3,
+      options: {
         ...standardOptions(),
         index: {
           ...standardOptions().index,
           ...standardOptions().index,
           getCommonBuffDefinitions: () => commonBuffDefinitions,
         },
-      }});
+      },
+    });
 
     const events = result.receiptEntries.map(entry => entry.event);
     expect(events).toEqual(
@@ -1103,9 +1111,10 @@ options: {
         (current, placement) => placeSkillGroup({ scenario: current, ids, ...placement }).scenario,
         scenario,
       );
-      return simulateFixture({scenario: placed,
-endFrame: 500,
-options: {
+      return simulateFixture({
+        scenario: placed,
+        endFrame: 500,
+        options: {
           ...standardOptions(),
           index: {
             ...standardOptions().index,
@@ -1117,7 +1126,8 @@ options: {
             getGearSet: () => null,
             getGlobalEffect: () => null,
           },
-        }});
+        },
+      });
     };
 
     const refunds = (talentLevel: 1 | 2) =>
@@ -1159,9 +1169,10 @@ options: {
         startFrame: 40,
         ids,
       }).scenario;
-      return simulateFixture({scenario: attack,
-endFrame: 80,
-options: {
+      return simulateFixture({
+        scenario: attack,
+        endFrame: 80,
+        options: {
           ...standardOptions(),
           index: {
             ...standardOptions().index,
@@ -1173,7 +1184,8 @@ options: {
             getGlobalEffect: () => null,
             getCommonBuffDefinitions: () => commonBuffDefinitions,
           },
-        }});
+        },
+      });
     };
 
     const attackDamage = (talentLevel: 1 | 2) =>
@@ -1236,9 +1248,10 @@ options: {
         startFrame: 200,
         ids,
       }).scenario;
-      return simulateFixture({scenario: withFollowUp,
-endFrame: 1100,
-options: {
+      return simulateFixture({
+        scenario: withFollowUp,
+        endFrame: 1100,
+        options: {
           ...standardOptions(),
           index: {
             ...standardOptions().index,
@@ -1254,7 +1267,8 @@ options: {
             getGearSet: () => null,
             getGlobalEffect: () => null,
           },
-        }});
+        },
+      });
     };
 
     const bleedDamage = (talentLevel: 1 | 2) => {
@@ -1318,9 +1332,10 @@ options: {
       ids: { allocate: kind => `${kind}:rossi` },
     }).scenario;
 
-    const result = simulateFixture({scenario: placed,
-endFrame: 250,
-options: {
+    const result = simulateFixture({
+      scenario: placed,
+      endFrame: 250,
+      options: {
         ...standardOptions(),
         index: {
           ...standardOptions().index,
@@ -1332,7 +1347,8 @@ options: {
           getGearSet: () => null,
           getGlobalEffect: () => null,
         },
-      }});
+      },
+    });
 
     const clawMarkDamage = result.receiptEntries.filter(
       entry =>
@@ -1384,9 +1400,10 @@ options: {
         startFrame: 1,
         ids: { allocate: kind => `${kind}:rossi-attack4` },
       }).scenario;
-      const result = simulateFixture({scenario: placed,
-endFrame: 220,
-options: {
+      const result = simulateFixture({
+        scenario: placed,
+        endFrame: 220,
+        options: {
           ...standardOptions(),
           index: {
             ...standardOptions().index,
@@ -1402,7 +1419,8 @@ options: {
             getGearSet: () => null,
             getGlobalEffect: () => null,
           },
-        }});
+        },
+      });
       const damageFrames = result.receiptEntries
         .filter(
           entry =>
@@ -1444,9 +1462,10 @@ options: {
       ids: { allocate: kind => `${kind}:rossi-combo` },
     }).scenario;
 
-    const result = simulateFixture({scenario: placed,
-endFrame: 80,
-options: {
+    const result = simulateFixture({
+      scenario: placed,
+      endFrame: 80,
+      options: {
         ...standardOptions(),
         index: {
           ...standardOptions().index,
@@ -1458,7 +1477,8 @@ options: {
           getGearSet: () => null,
           getGlobalEffect: () => null,
         },
-      }});
+      },
+    });
 
     const delayedDamage = result.receiptEntries.filter(
       entry =>
@@ -1499,9 +1519,10 @@ options: {
       ids: { allocate: kind => `${kind}:rossi-ultimate` },
     }).scenario;
 
-    const result = simulateFixture({scenario: placed,
-endFrame: 260,
-options: {
+    const result = simulateFixture({
+      scenario: placed,
+      endFrame: 260,
+      options: {
         ...standardOptions(),
         index: {
           ...standardOptions().index,
@@ -1513,7 +1534,8 @@ options: {
           getGearSet: () => null,
           getGlobalEffect: () => null,
         },
-      }});
+      },
+    });
 
     const directHits = result.receiptEntries.filter(
       entry =>
@@ -1541,9 +1563,10 @@ options: {
       ids: { allocate: kind => `${kind}:camille-ultimate` },
     }).scenario;
 
-    const result = simulateFixture({scenario: placed,
-endFrame: 260,
-options: {
+    const result = simulateFixture({
+      scenario: placed,
+      endFrame: 260,
+      options: {
         ...standardOptions(),
         index: {
           ...standardOptions().index,
@@ -1555,7 +1578,8 @@ options: {
           getGearSet: () => null,
           getGlobalEffect: () => null,
         },
-      }});
+      },
+    });
 
     const directHits = result.receiptEntries.filter(
       entry =>
@@ -1599,9 +1623,10 @@ options: {
         startFrame: comboSkill3StartFrame,
         ids: { allocate: kind => `${kind}:rossi-qte-second-${comboSkill3StartFrame}` },
       }).scenario;
-      return simulateFixture({scenario: placed,
-endFrame: 150,
-options: {
+      return simulateFixture({
+        scenario: placed,
+        endFrame: 150,
+        options: {
           ...standardOptions(),
           index: {
             ...standardOptions().index,
@@ -1613,7 +1638,8 @@ options: {
             getGearSet: () => null,
             getGlobalEffect: () => null,
           },
-        }});
+        },
+      });
     };
 
     // 正式产物保留命中停帧；原生 QTE 以连携剩余时间差判定，不以帧号邻接或计时 Buff 存在性猜测。
@@ -1734,9 +1760,10 @@ options: {
       startFrame: 65,
       ids: { allocate: kind => `${kind}:rossi-airborne-second` },
     }).scenario;
-    const result = simulateFixture({scenario: placed,
-endFrame: 400,
-options: {
+    const result = simulateFixture({
+      scenario: placed,
+      endFrame: 400,
+      options: {
         ...standardOptions(),
         index: {
           ...standardOptions().index,
@@ -1747,7 +1774,8 @@ options: {
           getGearSet: () => null,
           getGlobalEffect: () => null,
         },
-      }});
+      },
+    });
 
     const airborne = result.receiptEntries.find(
       entry =>
@@ -1800,9 +1828,10 @@ options: {
           ids: { allocate: kind => `${kind}:rossi-pause-power` },
         }).scenario;
       }
-      const result = simulateFixture({scenario: placed,
-endFrame: 380,
-options: {
+      const result = simulateFixture({
+        scenario: placed,
+        endFrame: 380,
+        options: {
           ...standardOptions(),
           index: {
             ...standardOptions().index,
@@ -1814,7 +1843,8 @@ options: {
             getGearSet: () => null,
             getGlobalEffect: () => null,
           },
-        }});
+        },
+      });
       return result.receiptEntries.find(
         entry =>
           entry.event === 'BuffFinished' &&
@@ -1831,9 +1861,10 @@ options: {
   });
 
   it('runs generated Tangtang combo damage and water entity lifecycle', () => {
-    const result = simulateFixture({scenario: createGeneratedTangtangComboScenario(),
-endFrame: 2000,
-options: {
+    const result = simulateFixture({
+      scenario: createGeneratedTangtangComboScenario(),
+      endFrame: 2000,
+      options: {
         ...standardOptions(),
         index: {
           ...standardOptions().index,
@@ -1844,7 +1875,8 @@ options: {
           getGearSet: () => null,
           getGlobalEffect: () => null,
         },
-      }});
+      },
+    });
 
     expect(result.receiptEntries).toContainEqual(
       expect.objectContaining({
@@ -1874,9 +1906,10 @@ options: {
 
   it('applies Tangtang potential 3 to battle-skill and base-passive damage inputs', () => {
     const simulate = (potential: number) =>
-      simulateFixture({scenario: createGeneratedTangtangBattleScenario(potential),
-endFrame: 180,
-options: {
+      simulateFixture({
+        scenario: createGeneratedTangtangBattleScenario(potential),
+        endFrame: 180,
+        options: {
           ...standardOptions(),
           index: {
             ...standardOptions().index,
@@ -1887,7 +1920,8 @@ options: {
             getGearSet: () => null,
             getGlobalEffect: () => null,
           },
-        }});
+        },
+      });
     const damage = (potential: number) =>
       simulate(potential)
         .receiptEntries.filter(entry => entry.event === 'DamageApplied')
@@ -1902,9 +1936,10 @@ options: {
 
   it('lets an ally plunging attack upgrade Tangtang ultimate ability-entity follow-up', () => {
     const simulate = (includeAllyPlungingAttack: boolean) =>
-      simulateFixture({scenario: createGeneratedTangtangUltimateResponseScenario(includeAllyPlungingAttack),
-endFrame: 420,
-options: {
+      simulateFixture({
+        scenario: createGeneratedTangtangUltimateResponseScenario(includeAllyPlungingAttack),
+        endFrame: 420,
+        options: {
           ...standardOptions(),
           index: {
             ...standardOptions().index,
@@ -1919,7 +1954,8 @@ options: {
             getGearSet: () => null,
             getGlobalEffect: () => null,
           },
-        }});
+        },
+      });
     const baseline = simulate(false);
     const triggered = simulate(true);
     const tangtangDamage = (result: typeof baseline) =>
@@ -1979,9 +2015,10 @@ options: {
 
   it('applies Gilberta talent and potential to the live ultimate-energy gain attribute', () => {
     const simulate = (talentLevel: 0 | 2, potential: number) =>
-      simulateFixture({scenario: createGeneratedGilbertaBattleScenario(talentLevel, potential),
-endFrame: 120,
-options: {
+      simulateFixture({
+        scenario: createGeneratedGilbertaBattleScenario(talentLevel, potential),
+        endFrame: 120,
+        options: {
           ...standardOptions(),
           index: {
             ...standardOptions().index,
@@ -1993,7 +2030,8 @@ options: {
             getGearSet: () => null,
             getGlobalEffect: () => null,
           },
-        }});
+        },
+      });
     const gained = (talentLevel: 0 | 2, potential: number) =>
       simulate(talentLevel, potential).receiptEntries.find(
         entry => entry.event === 'UltimateEnergyChanged' && entry.targetId === 'track:gilberta',
@@ -2005,9 +2043,10 @@ options: {
   });
 
   it('runs generated Mifu shield creation and active battle-skill replacement', () => {
-    const result = simulateFixture({scenario: createGeneratedMifuProtectionScenario(),
-endFrame: 240,
-options: {
+    const result = simulateFixture({
+      scenario: createGeneratedMifuProtectionScenario(),
+      endFrame: 240,
+      options: {
         ...standardOptions(),
         index: {
           ...standardOptions().index,
@@ -2018,7 +2057,8 @@ options: {
           getGearSet: () => null,
           getGlobalEffect: () => null,
         },
-      }});
+      },
+    });
 
     expect(
       result.receiptEntries
@@ -2063,9 +2103,10 @@ options: {
 
   it('runs all three generated Mifu battle-skill forms with stable hit identities', () => {
     const fixture = createGeneratedMifuBattleChainScenario();
-    const result = simulateFixture({scenario: fixture.scenario,
-endFrame: 300,
-options: {
+    const result = simulateFixture({
+      scenario: fixture.scenario,
+      endFrame: 300,
+      options: {
         ...standardOptions(),
         index: {
           ...standardOptions().index,
@@ -2076,7 +2117,8 @@ options: {
           getGearSet: () => null,
           getGlobalEffect: () => null,
         },
-      }});
+      },
+    });
 
     expect(
       result.receiptEntries
@@ -2120,9 +2162,10 @@ options: {
   });
 
   it('keeps generated Last Rite party Buff damage attributed to the Buff source', () => {
-    const result = simulateFixture({scenario: createGeneratedLastRitePartyBuffScenario(),
-endFrame: 100,
-options: {
+    const result = simulateFixture({
+      scenario: createGeneratedLastRitePartyBuffScenario(),
+      endFrame: 100,
+      options: {
         ...standardOptions(),
         index: {
           ...standardOptions().index,
@@ -2134,7 +2177,8 @@ options: {
           getGearSet: () => null,
           getGlobalEffect: () => null,
         },
-      }});
+      },
+    });
 
     const phantomDamage = result.receiptEntries.find(
       entry =>
@@ -2151,9 +2195,10 @@ options: {
   });
 
   it('runs generated Endministrator freeze and ultimate ignition through production simulation', () => {
-    const result = simulateFixture({scenario: createGeneratedEndministratorIgniteScenario(),
-endFrame: 220,
-options: {
+    const result = simulateFixture({
+      scenario: createGeneratedEndministratorIgniteScenario(),
+      endFrame: 220,
+      options: {
         ...standardOptions(),
         index: {
           ...standardOptions().index,
@@ -2165,7 +2210,8 @@ options: {
           getGearSet: () => null,
           getGlobalEffect: () => null,
         },
-      }});
+      },
+    });
 
     expect(
       result.receiptEntries
@@ -2199,9 +2245,10 @@ options: {
   });
 
   it('projects Endministrator physical inputs with Main marker semantics', () => {
-    const result = simulateFixture({scenario: createGeneratedEndministratorPhysicalScenario(),
-endFrame: 700,
-options: {
+    const result = simulateFixture({
+      scenario: createGeneratedEndministratorPhysicalScenario(),
+      endFrame: 700,
+      options: {
         ...standardOptions(),
         index: {
           ...standardOptions().index,
@@ -2213,7 +2260,8 @@ options: {
           getGearSet: () => null,
           getGlobalEffect: () => null,
         },
-      }});
+      },
+    });
 
     const physical = projectPhysicalStatusDisplay(result.receiptEntries, 700, () => 0);
     expect(physical.map(segment => segment.buffId)).toEqual([
@@ -2228,9 +2276,10 @@ options: {
 
   it('applies Endministrator talent 1 attack Buff after igniting frozen', () => {
     const run = (talent1Level: 1 | 2) =>
-      simulateFixture({scenario: createGeneratedEndministratorIgniteScenario(talent1Level),
-endFrame: 240,
-options: {
+      simulateFixture({
+        scenario: createGeneratedEndministratorIgniteScenario(talent1Level),
+        endFrame: 240,
+        options: {
           ...standardOptions(),
           index: {
             ...standardOptions().index,
@@ -2244,7 +2293,8 @@ options: {
             getGearSet: () => null,
             getGlobalEffect: () => null,
           },
-        }});
+        },
+      });
 
     const level1 = run(1);
     const level2 = run(2);
@@ -2272,9 +2322,10 @@ options: {
       const track = scenario.tracks[0];
       if (track?.operator == null) throw new Error('missing Endministrator track');
       track.operator.talentStates = { 1: talent2Level };
-      return simulateFixture({scenario,
-endFrame: 220,
-options: {
+      return simulateFixture({
+        scenario,
+        endFrame: 220,
+        options: {
           ...standardOptions(),
           index: {
             ...standardOptions().index,
@@ -2288,7 +2339,8 @@ options: {
             getGearSet: () => null,
             getGlobalEffect: () => null,
           },
-        }});
+        },
+      });
     };
 
     const level1 = run(1);
@@ -2304,9 +2356,10 @@ options: {
   });
 
   it('ends generated Arclight ultimate time freeze within the fixed actual-time range', () => {
-    const result = simulateFixture({scenario: createGeneratedArclightUltimateScenario(),
-endFrame: 150,
-options: {
+    const result = simulateFixture({
+      scenario: createGeneratedArclightUltimateScenario(),
+      endFrame: 150,
+      options: {
         ...standardOptions(),
         index: {
           ...standardOptions().index,
@@ -2318,7 +2371,8 @@ options: {
           getGlobalEffect: () => null,
           getCommonBuffDefinitions: () => commonBuffDefinitions,
         },
-      }});
+      },
+    });
 
     expect(result.frame).toBe(150);
     expect(result.receiptEntries).toContainEqual(
@@ -2344,9 +2398,10 @@ options: {
   });
 
   it('accepts the generated Arclight battle skill Buff and entity-tag operations', () => {
-    const result = simulateFixture({scenario: createGeneratedArclightBattleSkillScenario(),
-endFrame: 150,
-options: {
+    const result = simulateFixture({
+      scenario: createGeneratedArclightBattleSkillScenario(),
+      endFrame: 150,
+      options: {
         ...standardOptions(),
         index: {
           ...standardOptions().index,
@@ -2358,7 +2413,8 @@ options: {
           getGlobalEffect: () => null,
           getCommonBuffDefinitions: () => commonBuffDefinitions,
         },
-      }});
+      },
+    });
 
     expect(result.receiptEntries).toContainEqual(
       expect.objectContaining({
@@ -2389,9 +2445,10 @@ options: {
   });
 
   it('consumes Lifeng potential 5 on the next knockdown and restarts its timer', () => {
-    const result = simulateFixture({scenario: createGeneratedLifengKnockDownScenario(),
-endFrame: 1400,
-options: {
+    const result = simulateFixture({
+      scenario: createGeneratedLifengKnockDownScenario(),
+      endFrame: 1400,
+      options: {
         ...standardOptions(),
         index: {
           ...standardOptions().index,
@@ -2403,7 +2460,8 @@ options: {
           getGlobalEffect: () => null,
           getCommonBuffDefinitions: () => commonBuffDefinitions,
         },
-      }});
+      },
+    });
     // 技能内动作会受已编译的实体命中停顿影响；轴上释放时刻固定，但内部第 54 帧
     // 不能再用旧逻辑帧常量反推现实帧。以实际倒地输出验证同帧潜能响应。
     const knockDown = result.receiptEntries.find(
@@ -2441,13 +2499,14 @@ options: {
 
   it('projects Akekuri global combo layers onto the party and consumes one layer per skill', () => {
     const simulate = (talentEnabled: boolean, potential = 0, battleSkillStartFrame = 60) =>
-      simulateFixture({scenario: createGeneratedAkekuriComboImbueScenario(
+      simulateFixture({
+        scenario: createGeneratedAkekuriComboImbueScenario(
           talentEnabled,
           potential,
           battleSkillStartFrame,
         ),
-endFrame: battleSkillStartFrame + 120,
-options: {
+        endFrame: battleSkillStartFrame + 120,
+        options: {
           ...standardOptions(),
           index: {
             ...standardOptions().index,
@@ -2459,7 +2518,8 @@ options: {
             getGearSet: () => null,
             getGlobalEffect: () => null,
           },
-        }});
+        },
+      });
     const perlicaBattleDamage = (result: ReturnType<typeof simulate>) =>
       result.receiptEntries.find(
         entry => entry.event === 'DamageApplied' && entry.sourceId === 'track:perlica-imbue',
@@ -2486,9 +2546,10 @@ options: {
 
   it('runs generated operators through team events, combo windows and shared resources', () => {
     const definitions = [arclightGeneratedOperator, perlicaGeneratedOperator];
-    const result = simulateFixture({scenario: createGeneratedTeamScenario(),
-endFrame: 400,
-options: {
+    const result = simulateFixture({
+      scenario: createGeneratedTeamScenario(),
+      endFrame: 400,
+      options: {
         ...standardOptions(),
         index: {
           ...standardOptions().index,
@@ -2499,7 +2560,8 @@ options: {
           getGearSet: () => null,
           getGlobalEffect: () => null,
         },
-      }});
+      },
+    });
 
     expect(
       result.receiptEntries
@@ -2584,9 +2646,10 @@ options: {
   it('runs every generated Perlica skill type through the production simulation flow', () => {
     const scenario = placeGeneratedPerlicaFlow(perlicaFormalOperator);
     // 此回归验证重叠目标下的完整回调链，不依赖新方案的默认交战距离。
-    const result = simulateFixture({scenario,
-endFrame: 350,
-options: {
+    const result = simulateFixture({
+      scenario,
+      endFrame: 350,
+      options: {
         ...standardOptions(),
         index: {
           ...standardOptions().index,
@@ -2597,7 +2660,8 @@ options: {
           getGlobalEffect: () => null,
           getCommonBuffDefinitions: () => commonBuffDefinitions,
         },
-      }});
+      },
+    });
 
     expect(
       result.receiptEntries
@@ -2689,13 +2753,11 @@ options: {
       ids: { allocate: kind => `${kind}:1` },
     }).scenario;
 
-    const result = simulateFixture({scenario: placed,
-endFrame: 100,
-options: standardOptions()});
+    const result = simulateFixture({ scenario: placed, endFrame: 100, options: standardOptions() });
 
     const damage = result.receiptEntries.find(entry => entry.event === 'DamageApplied');
     expect(damage).toBeDefined();
-    const expectedDamage = 706.293 * 1.8 * 0.5 * (1+0.05*0.5);
+    const expectedDamage = 706.293 * 1.8 * 0.5 * (1 + 0.05 * 0.5);
     expect(damage?.data?.value).toBeCloseTo(expectedDamage);
     expect(result.finalEnemyHealth).toBeCloseTo(result.enemy.health - expectedDamage);
     expect(damage?.data?.remainingHealth).toBe(result.finalEnemyHealth);
@@ -2730,9 +2792,10 @@ options: standardOptions()});
     };
     const run = (withContract: boolean) => {
       const base = standardOptions();
-      return simulateFixture({scenario: createScenario(withContract),
-endFrame: 90,
-options: {
+      return simulateFixture({
+        scenario: createScenario(withContract),
+        endFrame: 90,
+        options: {
           ...base,
           index: {
             ...standardOptions().index,
@@ -2741,7 +2804,8 @@ options: {
             getMechanic: gameDataRepository.getMechanic,
           },
           mechanicAdapters: new MechanicAdapterRegistry([contingencyContractMechanicAdapter]),
-        }});
+        },
+      });
     };
 
     const baseline = run(false);
@@ -2761,9 +2825,10 @@ options: {
       parameters: {},
     });
     const base = standardOptions();
-    const result = simulateFixture({scenario,
-endFrame: 0,
-options: {
+    const result = simulateFixture({
+      scenario,
+      endFrame: 0,
+      options: {
         ...base,
         index: {
           ...standardOptions().index,
@@ -2772,7 +2837,8 @@ options: {
           getMechanic: gameDataRepository.getMechanic,
         },
         mechanicAdapters: new MechanicAdapterRegistry([contingencyContractMechanicAdapter]),
-      }});
+      },
+    });
 
     expect(result.enemy.health).toBe(firstScenarioEnemy(scenario).enemy.editable.hp);
     expect(result.enemyVitals.initialHealth).toBe(firstScenarioEnemy(scenario).enemy.editable.hp);
@@ -2819,9 +2885,10 @@ options: {
     };
     const run = (withContract: boolean) => {
       const base = standardOptions();
-      return simulateFixture({scenario: createScenario(withContract),
-endFrame: 261,
-options: {
+      return simulateFixture({
+        scenario: createScenario(withContract),
+        endFrame: 261,
+        options: {
           ...base,
           index: {
             ...standardOptions().index,
@@ -2832,7 +2899,8 @@ options: {
             getMechanic: gameDataRepository.getMechanic,
           },
           mechanicAdapters: new MechanicAdapterRegistry([contingencyContractMechanicAdapter]),
-        }});
+        },
+      });
     };
 
     const baseline = run(false);
@@ -2872,9 +2940,10 @@ options: {
     };
     const run = (withContract: boolean, withPowerAttack = false) => {
       const base = standardOptions();
-      return simulateFixture({scenario: createScenario(withContract, withPowerAttack),
-endFrame: 450,
-options: {
+      return simulateFixture({
+        scenario: createScenario(withContract, withPowerAttack),
+        endFrame: 450,
+        options: {
           ...base,
           index: {
             ...standardOptions().index,
@@ -2883,7 +2952,8 @@ options: {
             getMechanic: gameDataRepository.getMechanic,
           },
           mechanicAdapters: new MechanicAdapterRegistry([contingencyContractMechanicAdapter]),
-        }});
+        },
+      });
     };
 
     const baseline = run(false);
@@ -2932,9 +3002,10 @@ options: {
     const base = standardOptions();
 
     expect(() =>
-      simulateFixture({scenario,
-endFrame: 0,
-options: {
+      simulateFixture({
+        scenario,
+        endFrame: 0,
+        options: {
           ...base,
           index: {
             ...standardOptions().index,
@@ -2944,7 +3015,8 @@ options: {
             getOperator: slug => definitions.find(operator => operator.slug === slug) ?? null,
           },
           mechanicAdapters: new MechanicAdapterRegistry([contingencyContractMechanicAdapter]),
-        }}),
+        },
+      }),
     ).not.toThrow();
   });
 
@@ -2957,10 +3029,12 @@ options: {
       startFrame: 1,
       ids: { allocate: kind => `${kind}:1` },
     }).scenario;
-    const entry=placed.tracks[0]!.skillCasts[0]!;
-    if(entry.source.kind!=='operatorSkill')throw Error('missing skill');
-    entry.source.skillKey='unknown-skill';
-    expect(()=>simulateFixture({scenario:placed,endFrame:60,options:standardOptions()})).toThrow(/unknown-skill/);
+    const entry = placed.tracks[0]!.skillCasts[0]!;
+    if (entry.source.kind !== 'operatorSkill') throw Error('missing skill');
+    entry.source.skillKey = 'unknown-skill';
+    expect(() =>
+      simulateFixture({ scenario: placed, endFrame: 60, options: standardOptions() }),
+    ).toThrow(/unknown-skill/);
   });
 
   it('executes a battle skill with the installed elemental infliction and poise runtimes', () => {
@@ -2973,9 +3047,7 @@ options: {
       ids: { allocate: kind => `${kind}:1` },
     }).scenario;
 
-    const result = simulateFixture({scenario: placed,
-endFrame: 60,
-options: standardOptions()});
+    const result = simulateFixture({ scenario: placed, endFrame: 60, options: standardOptions() });
 
     expect(result.receiptEntries.some(entry => entry.event === 'DamageApplied')).toBe(true);
     const infliction = result.receiptEntries.find(

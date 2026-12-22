@@ -36,8 +36,7 @@ describe('生成技能的多敌人命中', () => {
         ].map(item => ({ ...item, id: 'enemy:' + item.id })),
       ],
     };
-    const session =
-      createNodeBattle(gameDataRepository, scenario);
+    const session = createNodeBattle(gameDataRepository, scenario);
     session.advance(1);
     const uninterrupted = restoreAndAdvance(session, 90);
     const hits = session
@@ -96,8 +95,7 @@ it.each(
         spawnFrame: 0,
         presenceChanges: [{ id: 'out', frame: 10, present: false }],
       };
-    const session =
-      createNodeBattle(gameDataRepository, scenario);
+    const session = createNodeBattle(gameDataRepository, scenario);
     session.advance(180);
     const hits = session
       .collectResult()
@@ -157,8 +155,7 @@ it.each([false, true])(
         placement: { startFrame: 90 },
       },
     ];
-    const session =
-      createNodeBattle(gameDataRepository, scenario);
+    const session = createNodeBattle(gameDataRepository, scenario);
     session.advance(80);
     const uninterrupted = restoreAndAdvance(session, 600);
     expect(uninterrupted).toEqual(session.collectResult());
@@ -232,8 +229,7 @@ it.each([0, 1, 2])(
         })).map(item => ({ ...item, id: 'enemy:' + item.id })),
       ],
     };
-    const session =
-      createNodeBattle(gameDataRepository, scenario);
+    const session = createNodeBattle(gameDataRepository, scenario);
     session.advance(88);
     const uninterrupted = restoreAndAdvance(session, 180);
     const result = session.collectResult();
@@ -306,8 +302,7 @@ it.each([false, true])(
     ];
     if (withoutInitialEnemy)
       scenario.level.enemies = scenario.level.enemies.filter(enemy => enemy.id !== 'enemy');
-    const session =
-      createNodeBattle(gameDataRepository, scenario);
+    const session = createNodeBattle(gameDataRepository, scenario);
     session.advance(55);
     const uninterrupted = restoreAndAdvance(session, 240);
     const hits = session
@@ -368,8 +363,7 @@ it.each([
       ...scenario.markers.filter(marker => marker.kind !== 'enemyTargetSwitch'),
       { kind: 'enemyTargetSwitch' as const, id: 'switch', frame: 22, enemyId: 'enemy:second' },
     ];
-    const session =
-      createNodeBattle(gameDataRepository, scenario);
+    const session = createNodeBattle(gameDataRepository, scenario);
     session.advance(40);
     const uninterrupted = restoreAndAdvance(session, 100);
     const result = session.collectResult();

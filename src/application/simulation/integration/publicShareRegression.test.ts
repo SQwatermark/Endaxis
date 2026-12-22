@@ -154,6 +154,6 @@ it('公开轴动作序列从中途检查点续算与从头运行完全一致', (
   const original = createNodeBattle(gameDataRepository, scenario);
   const checkpointFrame = Math.floor(scenario.battle.durationFrames / 2);
   original.advance(checkpointFrame);
-  const uninterrupted=restoreAndAdvance(original,scenario.battle.durationFrames);
+  const uninterrupted = restoreAndAdvance(original, scenario.battle.durationFrames);
   expect(original.collectResult()).toEqual(uninterrupted);
 });

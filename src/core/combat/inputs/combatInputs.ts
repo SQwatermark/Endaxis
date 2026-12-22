@@ -6,7 +6,6 @@ export interface SkillSimulationInputs {
   readonly randomSeed?: number;
 }
 
-
 /** 当前帧主动使用物品；目标由 operatorId 明确指定，不伪装为技能施放。 */
 export interface ConsumableUseInput {
   readonly useId: string;

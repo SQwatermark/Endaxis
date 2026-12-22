@@ -8,7 +8,6 @@ interface PlungingAttackMotionState {
   stageSeconds: number;
 }
 
-
 /** 固定地面 y=0 的纵向移动投影。参数来自 MovementSetting、GameplayMiscSetting 和角色模板。 */
 interface PlungingAttackMotionConfig {
   readonly jumpDelaySeconds: number;
@@ -22,9 +21,7 @@ interface PlungingAttackMotionConfig {
   readonly downSpeed: number;
 }
 
-function createPlungingAttackMotion(
-  config: PlungingAttackMotionConfig,
-): PlungingAttackMotionState {
+function createPlungingAttackMotion(config: PlungingAttackMotionConfig): PlungingAttackMotionState {
   for (const [key, value] of Object.entries(config)) {
     if (!Number.isFinite(value) || value < 0)
       throw new RangeError(`invalid plunging motion ${key}`);

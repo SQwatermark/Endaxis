@@ -5,10 +5,7 @@ import {
   prepareRecordedInputInference,
 } from '../../../src/application/editor/recordedInputScenarioEditing';
 import { EditorSimulation } from '../../../src/application/simulation/editorSimulation';
-import {
-
-  type BattleInputReplayOptions,
-} from '../../../src/application/simulation/replayBattleInputRecording';
+import { type BattleInputReplayOptions } from '../../../src/application/simulation/replayBattleInputRecording';
 import { mingheThunderScenario } from '../../../src/application/simulation/testSupport/combatCallbackScenarios';
 import { createReceiptPrefixLookup } from '../../../src/core/combat/receipt/combatReceiptHistory';
 import type { GameDataRepository } from '../../../src/core/game-data/gameDataRepository';

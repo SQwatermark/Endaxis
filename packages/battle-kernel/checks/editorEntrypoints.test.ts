@@ -1,4 +1,4 @@
-import {createNodeSimulation} from '../../../src/application/simulation/nodeSimulation';
+import { createNodeSimulation } from '../../../src/application/simulation/nodeSimulation';
 import { expect, it } from 'vitest';
 import { createLowStarShareRegressionScenario } from '../../../src/application/simulation/testSupport/publicShareRegressionFixture';
 import { ActionExecutionTrace } from '../../../src/core/combat/actions/actionExecutionTrace';
@@ -16,7 +16,7 @@ import { mingheThunderScenario } from '../../../src/application/simulation/testS
 import { gameDataRepository } from '../../../src/data/gameDataRepository';
 import { createTimelineSampleScenario } from '../../../src/ui/timeline/timelineSampleScenario';
 
-const engine=createNodeSimulation(gameDataRepository);
+const engine = createNodeSimulation(gameDataRepository);
 
 it('同一战技的局部编辑分别执行宏参数和共享图，保留提取前的命中身份', () => {
   const scenario = createEmptyProject({ createdWith: 'wasm' }).scenarios[0]!;
@@ -167,9 +167,11 @@ it('动作执行失败仍能定位出错节点，不向下一次预览发布无�
   expect(failed.receiptEnd).toBe(0);
   const valid = createTimelineSampleScenario();
   delete valid.tracks[1]!.skillCasts[0]!.presentation;
-  const resumed=await engine.simulate(valid,120);
-  expect(resumed.receiptEntries.some(e=>e.event==='SkillStarted')).toBe(true);
-  expect(resumed.receiptEntries).toStrictEqual((await createNodeSimulation(gameDataRepository).simulate(valid,120)).receiptEntries);
+  const resumed = await engine.simulate(valid, 120);
+  expect(resumed.receiptEntries.some(e => e.event === 'SkillStarted')).toBe(true);
+  expect(resumed.receiptEntries).toStrictEqual(
+    (await createNodeSimulation(gameDataRepository).simulate(valid, 120)).receiptEntries,
+  );
 });
 
 it('伊冯重击的动作图关联本次命中、同步连携响应和实际条件值', () => {
@@ -220,13 +222,17 @@ it('开场面板包含被动来源、属性槽和冷却修正，忽略首帧攻�
       { attribute: 'ComboSkillCooldownScalar', slot: 'finalMultiplier', value: 0.75 },
     ],
   };
-  const attributes=resolveScenarioBuildAttributes(scenario,engine);
+  const attributes = resolveScenarioBuildAttributes(scenario, engine);
   expect(attributes.operators.get(owner.id)?.ComboSkillCooldownScalar).toBe(0.75);
-  expect(attributes.operatorModifiers.get(owner.id)).toContainEqual(expect.objectContaining({
-    attribute:'ComboSkillCooldownScalar',value:0.75,slot:'finalMultiplier'
-  }));
-  for(const track of scenario.tracks) if(track) track.skillCasts=[];
-  expect(resolveScenarioBuildAttributes(scenario,engine)).toStrictEqual(attributes);
+  expect(attributes.operatorModifiers.get(owner.id)).toContainEqual(
+    expect.objectContaining({
+      attribute: 'ComboSkillCooldownScalar',
+      value: 0.75,
+      slot: 'finalMultiplier',
+    }),
+  );
+  for (const track of scenario.tracks) if (track) track.skillCasts = [];
+  expect(resolveScenarioBuildAttributes(scenario, engine)).toStrictEqual(attributes);
 });
 
 it('固定帧输入使用当前技能槽，普通预览仍按手排技能提交', async () => {
@@ -244,6 +250,9 @@ it('固定帧输入使用当前技能槽，普通预览仍按手排技能提交'
   const shortened = { ...scenario, battle: { ...scenario.battle, durationFrames: 30 } };
   expect(engine.resolveInputForms(shortened, allowed)).toEqual(chosen);
   expect(shortened.battle.durationFrames).toBe(30);
-  const run=await engine.simulate(scenario,250);
-  expect(run.receiptEntries.find(e=>e.event==='SkillInputProcessed' && e.data?.castId===cast.id)?.data?.skillId).toBe('chr_0037_minghe_normalskill_1');
+  const run = await engine.simulate(scenario, 250);
+  expect(
+    run.receiptEntries.find(e => e.event === 'SkillInputProcessed' && e.data?.castId === cast.id)
+      ?.data?.skillId,
+  ).toBe('chr_0037_minghe_normalskill_1');
 });

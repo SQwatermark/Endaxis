@@ -135,9 +135,9 @@ describe('图侧序列优化', () => {
     );
     const graph = { nodes: f.nodes };
     const result = optimize(graph, entry);
-    for(const controlled of [true,false]) {
-      expect(readAfter({graph,entry},['selected'],controlled)).toEqual([controlled?1:2]);
-      expect(readAfter(result,['selected'],controlled)).toEqual([controlled?1:2]);
+    for (const controlled of [true, false]) {
+      expect(readAfter({ graph, entry }, ['selected'], controlled)).toEqual([controlled ? 1 : 2]);
+      expect(readAfter(result, ['selected'], controlled)).toEqual([controlled ? 1 : 2]);
     }
     const first = result.graph.nodes[result.entry.$sequence!]!.action;
     expect(first).toMatchObject({ kind: 'ifElse', whenTrue: { $sequence: null } });
@@ -205,7 +205,7 @@ describe('图侧序列优化', () => {
     );
     const graph = { nodes: f.nodes };
     const result = optimize(graph, entry);
-    expect(readAfter(result,['after'])).toEqual(readAfter({graph,entry},['after']));
+    expect(readAfter(result, ['after'])).toEqual(readAfter({ graph, entry }, ['after']));
     const branch = Object.values(result.graph.nodes).find(node => node.action.kind === 'ifElse');
     expect(branch?.action).toMatchObject({ condition: actionResult({ $sequence: null }) });
   });
@@ -229,9 +229,9 @@ describe('图侧序列优化', () => {
     );
     const graph = { nodes: f.nodes };
     const result = optimize(graph, entry);
-    const keys=writes.map((_,index)=>`value${index}`);
-    expect(readAfter(result,keys)).toEqual(readAfter({graph,entry},keys));
-    expect(readAfter(result,keys)).toEqual(writes.map((_,index)=>index+1));
+    const keys = writes.map((_, index) => `value${index}`);
+    expect(readAfter(result, keys)).toEqual(readAfter({ graph, entry }, keys));
+    expect(readAfter(result, keys)).toEqual(writes.map((_, index) => index + 1));
     expect(Object.values(result.graph.nodes).some(node => node.action.kind === 'ifElse')).toBe(
       count > 1,
     );

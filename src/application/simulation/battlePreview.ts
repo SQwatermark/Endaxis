@@ -3,20 +3,14 @@ import { compileScenarioCommands } from './compileScenarioCommands';
 import type { RecordingPass } from './replayBattleInputRecording';
 import { enemyTargetInputs } from '../../core/project/scenarioMarkers';
 import type { ContinuationPlan } from '../../core/combat/inputs/combatInputs';
-import {
-  firstChangedFrame,
-  PreviewCheckpoints,
-} from './previewCheckpoints';
+import { firstChangedFrame, PreviewCheckpoints } from './previewCheckpoints';
 import {
   assertScenarioSimulationEndFrame,
   previewEndFrame,
   simulationSettings,
 } from './scenarioSimulationInputs';
 import type { GameDataRepository } from '../../core/game-data/gameDataRepository';
-import {
-  MAX_BATTLE_DURATION_FRAMES,
-  type ScenarioDocument,
-} from '../../core/project/schema';
+import { MAX_BATTLE_DURATION_FRAMES, type ScenarioDocument } from '../../core/project/schema';
 import { encodeProjectNumber } from '../../core/project/serialization';
 import {
   resolveScenarioInitialFrame,
@@ -26,7 +20,10 @@ import { IndependentBattle } from '../../../packages/battle-kernel/bridge/battle
 import type { ActionExecutionTrace } from '../../core/combat/actions/actionExecutionTrace';
 import { diagnoseExecution } from '../../../packages/battle-kernel/bridge/diagnose.mjs';
 import { prepareEditableBattle } from '../../../packages/battle-kernel/bridge/plan.mjs';
-import { inputBindingKey, type TimelineCompiler } from '../../../packages/battle-kernel/bridge/timeline.mjs';
+import {
+  inputBindingKey,
+  type TimelineCompiler,
+} from '../../../packages/battle-kernel/bridge/timeline.mjs';
 
 interface Anchor {
   readonly id: string;
@@ -68,7 +65,9 @@ function describeBattle(scenario: ScenarioDocument) {
     }
     return { ...track, skillCasts: undefined, bindings: [...bindings] };
   });
-  const markers = scenario.markers.filter(marker => marker.kind !== 'cycleBoundary' && marker.kind !== 'dodge');
+  const markers = scenario.markers.filter(
+    marker => marker.kind !== 'cycleBoundary' && marker.kind !== 'dodge',
+  );
   const setup = JSON.stringify(
     {
       settings: simulationSettings(scenario),
@@ -84,7 +83,8 @@ function describeBattle(scenario: ScenarioDocument) {
   );
   // 起手和极限闪避成功分别入队。只调整成功帧时，起手之后的切面仍可复用。
   const events = [...markers, ...compileDodgeInputs(scenario)].map(event => ({
-    frame: event.frame, key: JSON.stringify(event),
+    frame: event.frame,
+    key: JSON.stringify(event),
   }));
   const frames = [...anchors, ...events].sort((a, b) => a.frame - b.frame);
   return { initialFrame, setup, frames, anchors, events };
@@ -171,9 +171,9 @@ export class BattlePreview {
     scenario: ScenarioDocument,
     allowedForms: ReadonlyMap<string, readonly string[]>,
   ) {
-    const {inputs, groups} = compileScenarioCommands(scenario, this.repository);
-    if(groups.length)throw new Error('cannot resolve a chained input as a fixed skill');
-    const last = inputs.reduce((latest, current) => Math.max(latest, current.frame),-Infinity);
+    const { inputs, groups } = compileScenarioCommands(scenario, this.repository);
+    if (groups.length) throw new Error('cannot resolve a chained input as a fixed skill');
+    const last = inputs.reduce((latest, current) => Math.max(latest, current.frame), -Infinity);
     const chosen = new Map<string, string>();
     if (!inputs.length || !allowedForms.size) return chosen;
     // 旧项目可以在轴长之外保留技能。形态判定读到最后一次输入，不改写原轴长。
@@ -279,4 +279,3 @@ export class BattlePreview {
     return result;
   }
 }
-

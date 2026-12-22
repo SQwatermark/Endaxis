@@ -15,13 +15,17 @@ it.each([
   ({ spawnFrame, automaticDeath }) => {
     const scenario = laevatainDeathScenario(spawnFrame, automaticDeath);
     const track = scenario.tracks[0]!;
-    const session =
-      createNodeBattle(gameDataRepository, scenario);
+    const session = createNodeBattle(gameDataRepository, scenario);
     session.advance(5);
     const uninterrupted = restoreAndAdvance(session, 40);
     expect(uninterrupted).toEqual(session.collectResult());
     const entries = session.collectResult().receiptEntries;
-    expect(entries.some(entry=>entry.event==='BuffApplied' && entry.targetId===firstScenarioEnemy(scenario).id)).toBe(true);
+    expect(
+      entries.some(
+        entry =>
+          entry.event === 'BuffApplied' && entry.targetId === firstScenarioEnemy(scenario).id,
+      ),
+    ).toBe(true);
     const released = entries.filter(
       entry => entry.event === 'BuffReleased' && entry.targetId === 'enemy:second',
     );
@@ -32,7 +36,11 @@ it.each([
     );
     const afterDeath = restoreAndAdvance(session, 60);
     expect(afterDeath).toEqual(session.collectResult());
-    expect(afterDeath.receiptEntries.some(e=>e.frame>30 && e.event==='BuffApplied' && e.targetId==='enemy:second')).toBe(false);
+    expect(
+      afterDeath.receiptEntries.some(
+        e => e.frame > 30 && e.event === 'BuffApplied' && e.targetId === 'enemy:second',
+      ),
+    ).toBe(false);
     expect(entries.filter(e => e.event === 'BuffAbsorbed')).toMatchObject([
       {
         frame: 30,

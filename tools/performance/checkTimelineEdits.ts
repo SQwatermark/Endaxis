@@ -117,10 +117,7 @@ export async function checkTimelineEdits(
       resumedFromFrame = null;
       let expected: ScenarioSimulationRun;
       try {
-        expected = await createNodeSimulation(repository).simulate(
-          structuredClone(scenario),
-          end,
-        );
+        expected = await createNodeSimulation(repository).simulate(structuredClone(scenario), end);
       } catch (error) {
         return {
           counts,

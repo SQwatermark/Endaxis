@@ -11,9 +11,7 @@ import type { ScenarioDocument } from '../../../src/core/project/schema';
 import { createGameDataRepository } from '../../../src/data/createGameDataRepository';
 import { createProjectGameDataRepository } from '../../../src/data/projectGameDataRepository';
 import { IndependentBattle } from '../bridge/battle.mjs';
-import {
-  compileTimelineReplacement,
-} from '../../../src/application/simulation/battlePreview';
+import { compileTimelineReplacement } from '../../../src/application/simulation/battlePreview';
 import { prepareEditableBattle } from '../bridge/plan.mjs';
 
 let module: WebAssembly.Module;

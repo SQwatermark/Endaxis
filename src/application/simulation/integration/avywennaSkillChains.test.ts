@@ -59,16 +59,17 @@ async function simulate(casts: readonly (readonly [string, number])[]) {
       startFrame,
       ids: { allocate: kind => `${kind}:full:${serial++}` },
     }).scenario;
-  return createNodeSimulation({ ...gameDataRepository,
-      actionPrograms: new ActionGraphDefinitionRepository(),
-      getCommonDefinitionSources: () => [
-        { id: 'shared', buffDefinitions: gameDataRepository.getCommonBuffDefinitions!() },
-      ],
-      getOperator: slug => (slug === operator.slug ? operator : null),
-      getCommonBuffDefinitions: () => gameDataRepository.getCommonBuffDefinitions!(),
-      getWeapon: () => null,
-      getGear: () => null,
-      getGearSet: () => null,
-      getGlobalEffect: () => null,
-    }).simulate(scenario, 600);
+  return createNodeSimulation({
+    ...gameDataRepository,
+    actionPrograms: new ActionGraphDefinitionRepository(),
+    getCommonDefinitionSources: () => [
+      { id: 'shared', buffDefinitions: gameDataRepository.getCommonBuffDefinitions!() },
+    ],
+    getOperator: slug => (slug === operator.slug ? operator : null),
+    getCommonBuffDefinitions: () => gameDataRepository.getCommonBuffDefinitions!(),
+    getWeapon: () => null,
+    getGear: () => null,
+    getGearSet: () => null,
+    getGlobalEffect: () => null,
+  }).simulate(scenario, 600);
 }

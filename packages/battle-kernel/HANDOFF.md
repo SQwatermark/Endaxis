@@ -4,13 +4,13 @@
 
 Rust 负责战斗状态、输入调度、随机流、逐帧结算、回执和切面恢复。TypeScript 负责编译方案、组织编辑请求、解释回执和发布界面数据。网页和 Node 都加载同一份 Wasm，已经移除 TypeScript 战斗执行器及双版本开关。
 
-| 入口 | 修改时关注的内容 |
-| --- | --- |
-| [场景编译](bridge/prepare.ts)和[编码](bridge/plan.mjs) | 将正式定义和方案编成内核输入。新增字段须与 [Rust 程序定义](rust/program.rs) 对齐。 |
-| [编辑器模拟](../../src/application/simulation/editorSimulation.ts)和[预览](../../src/application/simulation/battlePreview.ts) | 试排、开场属性、动作追踪、按键回放、切面复用及回执发布。 |
-| [交互预览](../../src/application/simulation/interactiveTimelinePreview.ts)和[模拟 Worker](../../src/application/simulation/scenarioSimulation.worker.ts) | 拖动按 50 ms 阈值选择执行位置。主线程和 Worker 分开持有实例，均执行相同规则。 |
-| [Node 入口](../../src/application/simulation/nodeSimulation.ts) | 命令行、数据验收和集成测试通过同一内核运行。 |
-| [按键调度](rust/recording.rs)和[回执发布](bridge/publish.mjs) | 按键触发施放时，先建立施放身份再执行切换主控。关注命中归属和失败施放的处理。 |
+| 入口                                                                                                                                                     | 修改时关注的内容                                                                   |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| [场景编译](bridge/prepare.ts)和[编码](bridge/plan.mjs)                                                                                                   | 将正式定义和方案编成内核输入。新增字段须与 [Rust 程序定义](rust/program.rs) 对齐。 |
+| [编辑器模拟](../../src/application/simulation/editorSimulation.ts)和[预览](../../src/application/simulation/battlePreview.ts)                            | 试排、开场属性、动作追踪、按键回放、切面复用及回执发布。                           |
+| [交互预览](../../src/application/simulation/interactiveTimelinePreview.ts)和[模拟 Worker](../../src/application/simulation/scenarioSimulation.worker.ts) | 拖动按 50 ms 阈值选择执行位置。主线程和 Worker 分开持有实例，均执行相同规则。      |
+| [Node 入口](../../src/application/simulation/nodeSimulation.ts)                                                                                          | 命令行、数据验收和集成测试通过同一内核运行。                                       |
+| [按键调度](rust/recording.rs)和[回执发布](bridge/publish.mjs)                                                                                            | 按键触发施放时，先建立施放身份再执行切换主控。关注命中归属和失败施放的处理。       |
 
 ## 验证依据
 

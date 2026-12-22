@@ -23,7 +23,6 @@ export interface SharedSpGainSettings {
   readonly baseGainEfficiency: number;
 }
 
-
 /** 战斗内共享技力自然恢复所需的有效参数与初始计时状态。 */
 export interface SpRecoverySnapshot {
   readonly valuePerSecond: number;

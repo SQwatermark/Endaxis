@@ -3,7 +3,10 @@ import { skillSpChanges } from '../support/projectedBattle';
 
 import type { SkillDefinition as PublishedSkillDefinition } from '../../../../packages/game-data-contract/src/skills.ts';
 
-import { extractGraphDataNodes, extractDefinitionDataNodes } from '../../src/compiler/extractGraphDataNodes.ts';
+import {
+  extractGraphDataNodes,
+  extractDefinitionDataNodes,
+} from '../../src/compiler/extractGraphDataNodes.ts';
 import { skillFixture } from '../../../../src/test/skillFixture';
 /** 跨定义的实体黑板用途汇总；全部夹具为图形态，序列入口与节点表成对给出。 */
 import { describe, expect, it } from 'vitest';
@@ -501,7 +504,7 @@ describe('跨技能黑板用途', () => {
     expect(result.report.removedInitialKeys).toEqual(['unused']);
     expect(result.skill.blackboard?.value).toBe(7.000001);
     // 被动启用读取自身初值，子技能继承实体创建时的值。
-    expect(skillSpChanges(value)).toEqual([0,Math.fround(7.000001)]);
+    expect(skillSpChanges(value)).toEqual([0, Math.fround(7.000001)]);
     expect(skillSpChanges(result.skill)).toEqual(skillSpChanges(value));
   });
 
@@ -600,26 +603,38 @@ describe('跨技能黑板用途', () => {
       createGraphEntityUsageContext({}, collected),
     ).skill;
     expect(pruned.blackboard).toEqual({ slot: 2 });
-    const run = (source:SkillDefinition)=>{
-      const nodes={...source.actionGraph.main.nodes};
-      const second=spawn('entity',{lifetime:{kind:'infinite'}});
-      const sequence=chain(nodes,'observe',[
-        ...[0,1].map(slot=>({...second,parameters:{...second.parameters,blackboardAssignments:{slot:{kind:'constant' as const,value:slot}}}})),
-        assign('slot',99),
-        {...query,parameters:{...query.parameters,owner:{kind:'owner'}}},
-        {kind:'applyBuff',parameters:{buffs:[{buffId:'probe'}],targets:{kind:'context',key:'found'}}},
+    const run = (source: SkillDefinition) => {
+      const nodes = { ...source.actionGraph.main.nodes };
+      const second = spawn('entity', { lifetime: { kind: 'infinite' } });
+      const sequence = chain(nodes, 'observe', [
+        ...[0, 1].map(slot => ({
+          ...second,
+          parameters: {
+            ...second.parameters,
+            blackboardAssignments: { slot: { kind: 'constant' as const, value: slot } },
+          },
+        })),
+        assign('slot', 99),
+        { ...query, parameters: { ...query.parameters, owner: { kind: 'owner' } } },
+        {
+          kind: 'applyBuff',
+          parameters: { buffs: [{ buffId: 'probe' }], targets: { kind: 'context', key: 'found' } },
+        },
       ]);
-      const battle=graphBattle(extractGraphDataNodes({nodes}),{
-        blackboard:source.blackboard,buffs:{probe:{stackingType:'unlimited'}},
-        scheduledSequences:[...source.scheduledSequences,{startFrame:1,sequence}],
+      const battle = graphBattle(extractGraphDataNodes({ nodes }), {
+        blackboard: source.blackboard,
+        buffs: { probe: { stackingType: 'unlimited' } },
+        scheduledSequences: [...source.scheduledSequences, { startFrame: 1, sequence }],
       });
-      const events=battle.run().receiptEntries;
-      const created=events.filter(e=>e.event==='AbilityEntitySpawned').map(e=>e.targetId);
-      return events.filter(e=>e.data?.buffId==='probe').map(e=>created.indexOf(e.targetId)+1);
+      const events = battle.run().receiptEntries;
+      const created = events.filter(e => e.event === 'AbilityEntitySpawned').map(e => e.targetId);
+      return events
+        .filter(e => e.data?.buffId === 'probe')
+        .map(e => created.indexOf(e.targetId) + 1);
     };
-    expect(run(value)).toEqual([2,1,3]);
-    expect(run(pruned)).toEqual([2,1,3]);
-    expect(run({...pruned,blackboard:{}})).toEqual([1,2,3]);
+    expect(run(value)).toEqual([2, 1, 3]);
+    expect(run(pruned)).toEqual([2, 1, 3]);
+    expect(run({ ...pruned, blackboard: {} })).toEqual([1, 2, 3]);
   });
 
   it('共享用途纳入队友查询、装备与场景 Buff，快照传出不误读宿主整板', () => {
@@ -698,7 +713,6 @@ describe('跨技能黑板用途', () => {
       pruneUnusedGraphSkillValues(value, new Set(), createGraphEntityUsageContext({}, collected))
         .report.removedInitialKeys,
     ).toEqual(['mechanic', 'gearValue', 'callbackRead', 'unused']);
-
   });
 
   it('系统元素 Buff 的生命周期读取敌方独立板，不接收能力实体的同名初值', () => {

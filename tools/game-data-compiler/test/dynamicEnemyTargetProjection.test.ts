@@ -1,4 +1,7 @@
-import { extractGraphDataNodes,extractResourceDataNodes } from '../src/compiler/extractGraphDataNodes.ts';
+import {
+  extractGraphDataNodes,
+  extractResourceDataNodes,
+} from '../src/compiler/extractGraphDataNodes.ts';
 import { graphBattle } from '../../../src/application/simulation/testSupport/skillGraphFixture';
 
 /** 验证目标组读写保留：动态查询可为空，分支内静态查询不能丢失后续读取需要的写入。 */
@@ -175,7 +178,7 @@ describe('动态敌人集合的投影', () => {
           kind: 'findTargets',
           parameters: { query: { kind: contains ? 'intersection' : 'exclude' } },
         });
-        expect(compileGraphSequence(entry,graph).entry).toBe(entry.$sequence);
+        expect(compileGraphSequence(entry, graph).entry).toBe(entry.$sequence);
       }
     },
   );
@@ -189,7 +192,7 @@ describe('动态敌人集合的投影', () => {
     });
   });
 
-  it('按 Buff 智能选择以动作来源为宿主，交给运行时决策回退',()=>{
+  it('按 Buff 智能选择以动作来源为宿主，交给运行时决策回退', () => {
     const builder = createActionGraphBuilder<CompiledBuffStepSource>();
     const query = {
       ...ownerSpawnedAbilityEntityFindTargetActionFixture(),
@@ -258,8 +261,11 @@ describe('动态敌人集合的投影', () => {
       { buffId: 'test_buff', target: 'enemy' },
     ]);
 
-    const result=graphBattle(extractGraphDataNodes(projected.graph),{entry:projected.entry.$sequence!,buffs:{test_buff:{stackingType:'unique'}}}).run();
-    expect(result.receiptEntries.some(e=>e.data?.buffId==='test_buff')).toBe(false);
+    const result = graphBattle(extractGraphDataNodes(projected.graph), {
+      entry: projected.entry.$sequence!,
+      buffs: { test_buff: { stackingType: 'unique' } },
+    }).run();
+    expect(result.receiptEntries.some(e => e.data?.buffId === 'test_buff')).toBe(false);
   });
 });
 
@@ -347,10 +353,16 @@ describe('跨时间段的目标组读写', () => {
         },
       });
       expect(projected.scheduledSequences).toHaveLength(2);
-      const {receiptEntries}=graphBattle(extractResourceDataNodes(projected.actionGraph),{
-        scheduledSequences:projected.scheduledSequences, controlled,buffs:{test_buff:{stackingType:'unique'}},
+      const { receiptEntries } = graphBattle(extractResourceDataNodes(projected.actionGraph), {
+        scheduledSequences: projected.scheduledSequences,
+        controlled,
+        buffs: { test_buff: { stackingType: 'unique' } },
       }).run();
-      expect(receiptEntries.filter(e=>e.event==='BuffApplied'&& e.data?.buffId==='test_buff').map(e=>e.targetId)).toEqual([controlled?'owner':'enemy']);
+      expect(
+        receiptEntries
+          .filter(e => e.event === 'BuffApplied' && e.data?.buffId === 'test_buff')
+          .map(e => e.targetId),
+      ).toEqual([controlled ? 'owner' : 'enemy']);
     },
   );
 });
@@ -396,7 +408,7 @@ describe('目标转换保留运行时写入', () => {
   });
 });
 
-it('未知成员种类的 Context 保留完整循环和输入组引用',()=>{
+it('未知成员种类的 Context 保留完整循环和输入组引用', () => {
   const builder = createActionGraphBuilder<CompiledBuffStepSource>();
   const entry = compileCombatActionSequenceSource(
     parseKnownNativeActionSequenceSource(
@@ -419,7 +431,9 @@ it('未知成员种类的 Context 保留完整循环和输入组引用',()=>{
       actionTargetTarget: 'enemy',
     },
   );
-  expect(readActionGraphChain(builder.finish(),entry)).toMatchObject([{kind:'forEachContextTarget',parameters:{targets:{kind:'context',key:'external'}}}]);
+  expect(readActionGraphChain(builder.finish(), entry)).toMatchObject([
+    { kind: 'forEachContextTarget', parameters: { targets: { kind: 'context', key: 'external' } } },
+  ]);
 });
 
 it('跨时间段的限数敌人查询保留宿主类型，但不把集合折叠成唯一敌人', () => {
@@ -479,44 +493,53 @@ it('跨时间段的限数敌人查询保留宿主类型，但不把集合折叠�
   expect(collectCompiledBuffApplications(projected.actionGraph.main)).toEqual([
     { buffId: 'test_buff', target: 'enemy' },
   ]);
-  const {receiptEntries}=graphBattle(extractResourceDataNodes(projected.actionGraph),{
-    scheduledSequences:projected.scheduledSequences,enemyCount:3,buffs:{test_buff:{stackingType:'unique'}}
+  const { receiptEntries } = graphBattle(extractResourceDataNodes(projected.actionGraph), {
+    scheduledSequences: projected.scheduledSequences,
+    enemyCount: 3,
+    buffs: { test_buff: { stackingType: 'unique' } },
   }).run();
-  expect(receiptEntries.filter(e=>e.event==='BuffApplied' && e.data?.buffId==='test_buff').map(e=>e.targetId)).toEqual(['enemy:2','enemy:1']);
+  expect(
+    receiptEntries
+      .filter(e => e.event === 'BuffApplied' && e.data?.buffId === 'test_buff')
+      .map(e => e.targetId),
+  ).toEqual(['enemy:2', 'enemy:1']);
 });
 
-it.each(['Target', 'Context'] as const)(
-  '敌人 ForEach 保留 %s 对应的输入来源',
-  targetSource => {
-    const builder = createActionGraphBuilder<CompiledBuffStepSource>();
-    const entry = compileCombatActionSequenceSource(
-      parseKnownNativeActionSequenceSource(
-        sequence([
-          {
-            ...meta,
-            $type: 'Example.ForEachAction+Data, Example',
-            target: targetFixture(
-              targetSource,
-              undefined,
-              targetSource === 'Context' ? 'enemies' : '',
-            ),
-            action: sequence([applyBuff('Target')]),
-          },
-        ]),
-        'test.enemyLoop',
-        {},
-      ),
-      {
-        graph: builder,
-        actionOwnerTarget: 'caster',
-        actionSourceTarget: 'caster',
-        actionTargetTarget: 'enemy',
-        staticEnemyTargetGroupKeys: new Set(['enemies']),
+it.each(['Target', 'Context'] as const)('敌人 ForEach 保留 %s 对应的输入来源', targetSource => {
+  const builder = createActionGraphBuilder<CompiledBuffStepSource>();
+  const entry = compileCombatActionSequenceSource(
+    parseKnownNativeActionSequenceSource(
+      sequence([
+        {
+          ...meta,
+          $type: 'Example.ForEachAction+Data, Example',
+          target: targetFixture(
+            targetSource,
+            undefined,
+            targetSource === 'Context' ? 'enemies' : '',
+          ),
+          action: sequence([applyBuff('Target')]),
+        },
+      ]),
+      'test.enemyLoop',
+      {},
+    ),
+    {
+      graph: builder,
+      actionOwnerTarget: 'caster',
+      actionSourceTarget: 'caster',
+      actionTargetTarget: 'enemy',
+      staticEnemyTargetGroupKeys: new Set(['enemies']),
+    },
+  );
+  const graph = builder.finish();
+  expect(readActionGraphChain(graph, entry)).toMatchObject([
+    {
+      kind: 'forEachContextTarget',
+      parameters: {
+        targets:
+          targetSource === 'Target' ? { kind: 'inputTarget' } : { kind: 'context', key: 'enemies' },
       },
-    );
-    const graph = builder.finish();
-    expect(readActionGraphChain(graph,entry)).toMatchObject([{kind:'forEachContextTarget',parameters:{
-      targets:targetSource==='Target'?{kind:'inputTarget'}:{kind:'context',key:'enemies'}
-    }}]);
-  },
-);
+    },
+  ]);
+});

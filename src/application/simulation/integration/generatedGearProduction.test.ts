@@ -96,8 +96,9 @@ describe('generated gear production integration', () => {
         }).scenario;
       }
 
-      const result = simulateFixture({scenario: placed,
-options: {
+      const result = simulateFixture({
+        scenario: placed,
+        options: {
           index: gameDataRepository,
           resources: {
             sharedSpGain: { baseGainEfficiency: 1 },
@@ -106,7 +107,8 @@ options: {
             normalSkillUltimateEnergy: { selfGainPerSp: 0.065, otherGainPerSp: 0.065 },
           },
         },
-endFrame});
+        endFrame,
+      });
 
       expect(
         result.receiptEntries.filter(
@@ -194,8 +196,9 @@ endFrame});
       }).scenario;
     }
 
-    const result = simulateFixture({scenario: placed,
-options: {
+    const result = simulateFixture({
+      scenario: placed,
+      options: {
         index: gameDataRepository,
         resources: {
           sharedSpGain: { baseGainEfficiency: 1 },
@@ -204,7 +207,8 @@ options: {
           normalSkillUltimateEnergy: { selfGainPerSp: 0.065, otherGainPerSp: 0.065 },
         },
       },
-endFrame: 260});
+      endFrame: 260,
+    });
     const setProcDamage = result.receiptEntries.filter(
       entry =>
         entry.event === 'DamageApplied' &&
@@ -277,8 +281,9 @@ endFrame: 260});
       }).scenario;
     }
 
-    const result = simulateFixture({scenario: placed,
-options: {
+    const result = simulateFixture({
+      scenario: placed,
+      options: {
         index: gameDataRepository,
         resources: {
           sharedSpGain: { baseGainEfficiency: 1 },
@@ -287,7 +292,8 @@ options: {
           normalSkillUltimateEnergy: { selfGainPerSp: 0.065, otherGainPerSp: 0.065 },
         },
       },
-endFrame: 260});
+      endFrame: 260,
+    });
 
     const physical = projectPhysicalStatusDisplay(
       result.receiptEntries,
@@ -334,8 +340,9 @@ function runWithGear(gearSlug: string, damageTraitLevel: number) {
     ids: { allocate: (kind: string) => `${kind}:generated-gear:${++nextCastId}` },
   }).scenario;
 
-  return simulateFixture({scenario: placed,
-options: {
+  return simulateFixture({
+    scenario: placed,
+    options: {
       index: gameDataRepository,
       resources: {
         sharedSpGain: { baseGainEfficiency: 1 },
@@ -344,7 +351,8 @@ options: {
         normalSkillUltimateEnergy: { selfGainPerSp: 0.065, otherGainPerSp: 0.065 },
       },
     },
-endFrame: 100});
+    endFrame: 100,
+  });
 }
 
 function createScenarioWithGear(

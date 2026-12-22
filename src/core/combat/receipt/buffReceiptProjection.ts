@@ -1,9 +1,25 @@
-import type { BuffBaseProperties, BuffMaxStackCount, CombatBuffPresentation } from '../../../../packages/game-data-contract/src/buffs';
+import type {
+  BuffBaseProperties,
+  BuffMaxStackCount,
+  CombatBuffPresentation,
+} from '../../../../packages/game-data-contract/src/buffs';
 import type { DamageProcessorDefinition } from '../../../../packages/game-data-contract/src/modifiers';
 import { runtimeTargetFromEntityId } from '../../game-data/logicalAbilityEntity';
-import { ATTRIBUTE_MODIFIER_IDENTITY, ATTRIBUTE_MODIFIER_SLOTS, type AttributeModifierSlot, type AttributeModifierValues } from '../attributes/combatAttributes';
+import {
+  ATTRIBUTE_MODIFIER_IDENTITY,
+  ATTRIBUTE_MODIFIER_SLOTS,
+  type AttributeModifierSlot,
+  type AttributeModifierValues,
+} from '../attributes/combatAttributes';
 import type { BuffFinishReason, BuffReference } from './combatFacts';
-import type { BuffAttributeEffect, BuffConditionSummary, BuffDamageEffect, CombatObjectRef, CombatReceiptEntry, CombatReceiptValue } from './combatReceipt';
+import type {
+  BuffAttributeEffect,
+  BuffConditionSummary,
+  BuffDamageEffect,
+  CombatObjectRef,
+  CombatReceiptEntry,
+  CombatReceiptValue,
+} from './combatReceipt';
 
 interface BuffIdentity {
   readonly reference: BuffReference;

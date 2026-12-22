@@ -72,8 +72,8 @@ describe('Wasm 一次性试排', () => {
           const before = structuredClone(scenario);
           const baseline = await service.simulate(scenario, 240);
           const short = await service.planSkillChain(scenario, ids, 55, undefined, mode);
-          expect(short.status).toBe(startFrame<0?'planned':'incomplete');
-          if(short.status==='incomplete') expect(short.unresolvedCastIds).toEqual(ids.slice(-1));
+          expect(short.status).toBe(startFrame < 0 ? 'planned' : 'incomplete');
+          if (short.status === 'incomplete') expect(short.unresolvedCastIds).toEqual(ids.slice(-1));
           const result = await service.planSkillChain(scenario, ids, 240, undefined, mode);
           expect(result.status).toBe('planned');
           if (result.status === 'planned') {
