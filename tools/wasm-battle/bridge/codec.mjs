@@ -1,6 +1,6 @@
 import { records, unions } from './schema.mjs';
 
-// 与 Rust 生成的 Decode 共享字段和枚举顺序。拒绝漏填字段及隐式浮点截断。
+// 以 Rust 导出的字段和枚举顺序写入。拒绝漏填字段及隐式浮点截断。
 const encode = {};
 for (const [key, max, min] of [
   ['usize', 4294967295, 0],
@@ -25,6 +25,7 @@ function fields(def) {
   const pairs = Object.entries(def).map(([name, type]) => {
     const optional = type.startsWith('?');
     if (optional) type = type.slice(1);
+    if (type.startsWith('@')) type = type.slice(1);
     const array = type.startsWith('['),
       item = array ? type.slice(1, -1) : type;
     return { name, optional, array, item };

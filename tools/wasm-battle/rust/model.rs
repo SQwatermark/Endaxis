@@ -1,33 +1,58 @@
 use super::*;
 pub const DT: f64 = 1. / 30.;
 pub const EPS: f64 = 0.00001;
-pub const NONE: usize = usize::MAX;
-pub const ENEMY: usize = 0;
-const POINT: usize = 1 << 30;
+// 干员和衍生对象共用低位连续编号。场景和逻辑点不是可选中的实体。
+use crate::program::entity::{ADDITIONAL_ENEMIES, POINT};
+pub use crate::program::entity::{BATTLE, ENEMY, GOD, NONE};
+pub fn enemy_id(index: usize) -> usize {
+    if index == 0 {
+        ENEMY
+    } else {
+        ADDITIONAL_ENEMIES + index
+    }
+}
+pub fn enemy_index(id: usize) -> Option<usize> {
+    if id == ENEMY {
+        Some(0)
+    } else if (ADDITIONAL_ENEMIES..POINT).contains(&id) {
+        Some(id - ADDITIONAL_ENEMIES)
+    } else {
+        None
+    }
+}
 pub fn is_point(i: usize) -> bool {
     (POINT..NONE).contains(&i)
 }
 
 #[derive(Debug)]
 pub enum Fault {
-    Rule(usize),
+    UnknownBuff(usize),
     Unsupported(&'static str),
 }
 pub type Result<T = ()> = std::result::Result<T, Fault>;
 
-// 发起者、执行宿主和归属技能可以是三个对象。正编号表示 Buff，负编号表示能力实体。
-// 0 表示操作本身，origin 引用静态来源（装备/被动）或用 cast 解析到玩家操作。
+// 发起者、执行宿主和归属技能可以是三个对象。origin 指向装备或被动等静态来源。
 #[derive(Clone, Copy, Default, Debug)]
 pub struct Context {
+    pub current: Option<usize>,
     pub source: usize,
     pub owner: usize,
     pub input: usize,
     pub cast: usize,
     pub skill: usize,
     pub origin: usize,
-    pub producer: i32,
+    pub producer: Producer,
 }
 impl Context {
+    /// Buff 的实体黑板由施加者持有，接收者只拥有该实例的本地层。
+    pub fn board_owner(&self) -> usize {
+        if self.producer.buff().is_some() {
+            self.source
+        } else {
+            self.owner
+        }
+    }
+
     pub fn actor(id: usize) -> Self {
         Self {
             owner: id,
@@ -39,6 +64,24 @@ impl Context {
 }
 #[derive(Default, Clone, Copy)]
 pub struct Payload {
+    pub extra: bool,
+    pub custom: usize,
+    pub param: f64,
+    pub signal: usize,
+    pub layer_delta: Option<i32>,
+    pub buff: usize,
+    pub skill_program: usize,
+    pub interrupt_reason: usize,
+    // 仅 beforeHitByProjectile 事件携带这两个判定值。
+    pub projectile_hit: Option<(bool, f64)>,
+    pub transferred_part: usize,
+    pub transferred_body: usize,
+    pub finish_reason: usize,
+    pub heal: usize,
+    pub heal_event: bool,
+    pub gained_shield: Option<f64>,
+    pub damage_value: f64,
+    pub poise_action: usize,
     pub skill_id: usize,
     pub layers: usize,
     pub physical: usize,
@@ -56,24 +99,71 @@ pub struct Payload {
 }
 
 #[derive(Default, Clone)]
-pub struct Board(Vec<(usize, Cell)>);
+pub struct Board {
+    pub revision: usize,
+    numbers: Vec<(usize, Cell)>,
+    strings: Vec<(usize, usize)>,
+}
 impl Board {
+    pub fn text(&self, key: usize) -> Option<usize> {
+        self.strings
+            .iter()
+            .find(|(k, _)| *k == key)
+            .map(|item| item.1)
+    }
+    pub fn set_text(&mut self, key: usize, value: usize) {
+        self.revision = self.revision.wrapping_add(1);
+        self.numbers.retain(|(k, _)| *k != key);
+        if let Some((_, current)) = self.strings.iter_mut().find(|(k, _)| *k == key) {
+            *current = value;
+        } else {
+            self.strings.push((key, value));
+        }
+    }
+    pub fn apply_text(&mut self, fields: &[TextAssignment]) {
+        for field in fields {
+            self.set_text(field.key, field.value);
+        }
+    }
     pub fn lookup(&self, key: usize) -> Option<Cell> {
-        self.0.iter().find(|a| a.0 == key).map(|a| a.1.clone())
+        self.numbers
+            .iter()
+            .find(|a| a.0 == key)
+            .map(|a| a.1.clone())
     }
     pub fn assign(&mut self, key: usize, cell: Cell) {
-        match self.0.iter_mut().find(|a| a.0 == key) {
+        self.revision = self.revision.wrapping_add(1);
+        self.strings.retain(|(k, _)| *k != key);
+        match self.numbers.iter_mut().find(|a| a.0 == key) {
             Some(entry) => entry.1 = cell,
-            None => self.0.push((key, cell)),
+            None => self.numbers.push((key, cell)),
         }
     }
     pub fn extend(&mut self, extra: &Board) {
-        for (key, c) in &extra.0 {
+        for &(key, value) in &extra.strings {
+            self.set_text(key, value);
+        }
+        for (key, c) in &extra.numbers {
             self.assign(*key, c.clone())
         }
     }
+    pub fn child_inputs(&self, entity_keys: &[usize]) -> Self {
+        // 实体子技能在登记时复制一层值。EntityBB_ 的动态来源写入实体层，
+        // 同名局部值仍遮住该来源，直至子技能改写或移除局部值。
+        let mut initial = self.clone();
+        for (key, cell) in &mut initial.numbers {
+            if entity_keys.contains(key) || cell.calculation.result() != Some(cell.number) {
+                cell.calculation = Calculation::None;
+            }
+        }
+        initial
+    }
     pub fn defaults(items: &[Assignment], skill: usize) -> Self {
-        let mut board = Self(Vec::with_capacity(items.len()));
+        let mut board = Self {
+            revision: 0,
+            numbers: Vec::with_capacity(items.len()),
+            strings: Vec::new(),
+        };
         for a in items {
             let n = board.read(a.value);
             board.assign(
@@ -83,7 +173,11 @@ impl Board {
                     calculation: if skill == 0 {
                         Calculation::None
                     } else {
-                        Calculation::Initial { skill, key: a.key }
+                        Calculation::Initial {
+                            skill,
+                            key: a.key,
+                            value: n,
+                        }
                     },
                 },
             )
@@ -108,39 +202,53 @@ impl Board {
         }
     }
 }
+// 同一个 Buff 的多条修正器可以引用相同的条件程序，执行状态仍彼此独立。
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ModifierRule {
+    Damage(usize),
+    Heal(usize),
+    Poise(usize),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct ModifierId {
+    pub buff: usize,
+    pub rule: ModifierRule,
+}
+
 #[derive(Default, Clone)]
 pub struct Scope {
+    pub invert_next: bool,
+    pub modifier: Option<ModifierId>,
+    pub semantic_host: usize,
+    pub semantic_revision: usize,
+    pub semantic_response: usize,
+    pub adopted_cast: Option<usize>,
+    pub route_cast: usize,
+    pub activities: Vec<activity::Running>,
+    pub skill_actions: Vec<slots::Registration>,
+    pub dashable: bool,
+    pub local_frame: f64,
+    pub boundary_candidates: Vec<usize>,
+    pub boundary_frame: f64,
+    pub inputs: Vec<usize>,
     pub tag_actions: Vec<(usize, usize, usize)>,
-    pub snapshots: Vec<(usize, std::rc::Rc<damage::AttackSnapshot>)>,
+    pub snapshots: Vec<(usize, std::sync::Arc<damage::AttackSnapshot>)>,
     pub board: Board,
     pub groups: Vec<(usize, Vec<usize>)>,
     pub successor: usize,
-    pub links: Vec<(usize, usize, usize)>,
-    pub clocks: Vec<(usize, usize)>,
-    pub hidden: Vec<usize>,
+    pub hidden: Vec<(usize, Context)>,
     pub payload: Payload,
-    pub burst: usize,
-    pub mappings: Vec<(usize, usize)>,
     pub allowed: Vec<(usize, usize)>,
     pub interval: usize,
-    pub jump: Option<i32>,
+    pub timeline: Option<Box<Timeline>>,
     pub waiting: Vec<(usize, usize, bool)>,
-    pub channels: Vec<Channel>,
+    pub animations: Vec<timeline::Animation>,
     pub once: Vec<usize>,
     pub hit: bool,
     pub interruptible: bool,
     pub interrupted: bool,
     pub overrides: Vec<(usize, usize, bool)>,
-}
-#[derive(Clone)]
-pub struct Channel {
-    pub pc: usize,
-    pub interval: usize,
-    pub input: usize,
-    pub frame: Option<i32>,
-    pub elapsed: f32,
-    pub scans: usize,
-    pub targets: Vec<(usize, i32, f32)>,
 }
 impl Scope {
     pub fn group(&mut self, key: usize, values: Vec<usize>) {
@@ -153,17 +261,28 @@ impl Scope {
 }
 #[derive(Clone)]
 pub struct Cast {
+    pub forced: bool,
+    pub exclusive_fired: bool,
     pub ctx: Context,
     pub scope: Scope,
-    pub timeline: Timeline,
     pub paid: bool,
     pub boundary: bool,
     pub began: i32,
     // 同一投射物的每个回调拥有独立的技能宿主。
     pub callback: Option<usize>,
 }
-#[derive(Default, Clone, Copy)]
-pub struct GrantInfo {
+#[derive(Default)]
+pub struct GrantInfo<'a> {
+    /// 元素反应施加的来源标注与动作直接施加同一 Buff 时不同。
+    pub from_infliction: bool,
+    /// 施加动作所属的施法。禁止继承施法上下文时仍需保留动作来源。
+    pub action_cast: Option<usize>,
+    pub independent: bool,
+    pub enhancements: Option<grants::Keywords>,
+    pub groups: &'a [(usize, Vec<usize>)],
+    pub delayed_input: Option<(usize, &'a [usize])>,
+    pub extra: bool,
+    pub marker: usize,
     pub global: usize,
     pub parent: usize,
     pub icon: usize,
@@ -171,6 +290,7 @@ pub struct GrantInfo {
 }
 #[derive(Clone)]
 pub struct PartyEffect {
+    pub modifiers: Vec<resources::SpModifier>,
     pub id: usize,
     pub key: usize,
     pub remaining: f64,
@@ -178,8 +298,18 @@ pub struct PartyEffect {
 }
 #[derive(Clone)]
 pub struct Buff {
+    /// 实例的操作程序与可选的施法上下文分别保存。禁止继承施法不清除程序身份。
+    pub operation_skill: usize,
+    pub enhancements: Option<grants::Keywords>,
+    pub hook_order: usize,
+    pub recorded_casts: Vec<usize>,
+    pub paused: bool,
+    pub finish_reason: usize,
+    pub held: bool,
+    pub expired: bool,
+    pub growth: Option<buffs::Growth>,
     pub modifier_order: usize,
-    pub timeline: Option<Box<Timeline>>,
+    pub combat_order: usize,
     pub global: usize,
     pub affix: usize,
     pub lifetime_cast: usize,
@@ -196,33 +326,58 @@ pub struct Buff {
     pub layers: usize,
     pub priority: f64,
     pub enabled: bool,
+    pub disabling: bool,
+    pub slots_replaced: bool,
+    pub tags_applied: bool,
+    pub sp_applied: bool,
     pub finishing: bool,
     pub dead: bool,
     pub started: bool,
     pub registered: bool,
     pub parent: usize,
-    pub shields: Vec<f64>,
+    pub shields: Vec<shields::Shield>,
     pub mods: Vec<f64>,
-    pub types: Vec<(usize, usize)>,
 }
 #[derive(Clone)]
 pub struct Flight {
+    /// 发射时绑定的操作程序和动作施放。它们可以与本次命中的根施法不同。
+    pub action_skill: usize,
+    pub action_cast: usize,
     pub pc: usize,
     pub end: f64,
     pub elapsed: f64,
     pub active: bool,
     pub marked: bool,
+    pub reset: bool,
     pub did_hit: bool,
+    pub collision_or_block: bool,
+    pub hit_targets: Option<Vec<usize>>,
+    pub only_hit: Option<Vec<usize>>,
     pub schedule: Vec<(f64, usize)>,
     pub next: usize,
     pub targets: Vec<usize>,
     pub inherited: Board,
 }
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct Object {
     pub id: usize,
     pub def: usize,
     pub ctx: Context,
+    pub source: usize,
+    pub faction: usize,
+    pub targets: Vec<usize>,
+    pub multi: bool,
+    pub die_with_source: bool,
+    pub death_target: Option<usize>,
+    pub release_reason: usize,
+    pub finishing: bool,
+    pub elapsed: f64,
+    pub tick_delta: f64,
+    pub children: Vec<entity_skills::Host>,
+    pub pending_skill: Option<DeferredCast>,
+    pub child_buffs: Vec<usize>,
+    pub vitals: Option<Vitals>,
+    pub soul: Option<objects::Soul>,
     pub board: Board,
     pub ending: Option<f64>,
     pub lifetime: f64,
@@ -240,8 +395,25 @@ pub struct AttackChain {
     pub countdown: bool,
 }
 #[derive(Clone, Default)]
+pub struct Vitals {
+    pub health: f64,
+    pub max_health: f64,
+    pub poise: f64,
+    pub max_poise: f64,
+    pub broken: bool,
+    pub recovery: f64,
+    pub floors: Vec<(usize, f64)>,
+    pub breaks: poise::BreakEffects,
+    pub last_buff: usize,
+}
+#[derive(Clone, Default)]
 pub struct Member {
-    pub replacements: Vec<(usize, usize, usize)>,
+    pub max_energy: f64,
+    pub vitals: Vitals,
+    pub ability: slots::Ability,
+    pub center: dash::Center,
+    pub restrictions: Vec<(usize, usize)>,
+    pub allowed_energy: Option<Vec<usize>>,
     pub energy: f64,
     pub board: Board,
     pub last_buff: usize,
@@ -249,6 +421,8 @@ pub struct Member {
 }
 #[derive(Clone)]
 pub struct Dilation {
+    pub actor: usize,
+    pub action_cast: usize,
     pub id: usize,
     pub curve: usize,
     pub elapsed: f64,
@@ -261,15 +435,17 @@ pub struct Dilation {
 }
 #[derive(Clone)]
 pub struct Window {
+    pub slot: usize,
     pub seq: usize,
     pub skill: usize,
     pub frames: f64,
-    pub input: usize,
-    pub trigger: usize,
+    pub inputs: Vec<usize>,
+    pub triggers: Option<Vec<usize>>,
     pub assign: Option<Board>,
 }
 #[derive(Clone)]
 pub struct Candidates {
+    pub activation: usize,
     pub owner: usize,
     pub opened: i32,
     pub windows: Vec<Window>,
@@ -279,7 +455,8 @@ pub struct Marker {
     pub cooldown: bool,
     pub owner: usize,
     pub key: usize,
-    pub remaining: f64,
+    pub instance: usize,
+    pub expires: f64,
     pub global: bool,
 }
 #[derive(Clone)]
@@ -289,46 +466,76 @@ pub struct Cooldown {
     pub order: usize,
     pub period: f64,
     pub frames: f64,
+    pub passed: f64,
     pub start: i32,
 }
 #[derive(Default, Clone)]
 pub struct World {
+    pub semantic: semantic::Registry,
+    pub knock_downs: Vec<knock_down::Control>,
+    pub archery: archery::Selection,
+    pub casts: Vec<skills::CastIdentity>,
+    pub cast_serial: usize,
+    pub next_registration: usize,
+    pub groups: Vec<inputs::Group>,
+    pub dash: dash::Controller,
+    pub rings: Vec<combo::Ring>,
+    pub ring_serial: usize,
+    pub combo_locks: Vec<(usize, f64)>,
+    pub enemies: Vec<Vitals>,
+    pub enemy_boards: Vec<Board>,
+    pub lives: Vec<enemies::Life>,
+    pub preferred: usize,
+    pub switch_cursor: usize,
+    pub item_cursor: usize,
+    pub external_cursor: usize,
+    pub attribute_overrides: Vec<attributes::RawOverride>,
+    pub panels: attributes::Panels,
+    pub shields: Vec<shields::ActiveShield>,
+    pub next_vital_request: usize,
     pub tags: tags::EntityTags,
     pub frame: i32,
     pub next_control: usize,
     pub started: bool,
     pub presentation: bool,
     pub main: usize,
-    pub next: usize,
-    pub timing: Vec<i32>,
+    pub schedule: inputs::Schedule,
     pub sp: f64,
     pub returned: f64,
     pub pause: f64,
-    pub hp: f64,
-    pub poise: f64,
-    pub seed: u32,
-    pub recovery: f64,
-    pub vulnerability: usize,
-    pub finisher: usize,
+    pub samples: Vec<random::Stream>,
+    pub hit_index: hit_marks::Index,
+    pub adding_cooldowns: Vec<infliction::AddingCooldown>,
     pub non_returned: Vec<f64>,
     pub members: Vec<Member>,
-    pub enemy_buff: usize,
     pub skills: Vec<Cast>,
     pub objects: Vec<Object>,
+    pub soul_parts: Vec<(usize, usize)>,
+    pub scale_bindings: Vec<time::ScaleBinding>,
     pub buffs: Vec<Buff>,
+    pub releasing_buffs: Vec<usize>,
+    pub frame_buffs: Vec<buff_actions::FrameBuff>,
+    pub passives: Vec<events::Passive>,
     pub clocks: Vec<Dilation>,
     pub global: Vec<Dilation>,
     pub cooldowns: Vec<Cooldown>,
     pub ignore_global: Vec<usize>,
     pub markers: Vec<Marker>,
+    pub global_seconds: f64,
+    pub entity_seconds: Vec<f64>,
+    pub marker_indices: Vec<(usize, usize)>,
+    pub pickup_frame: Option<i32>,
+    pub pending_pickups: Vec<(usize, usize)>,
+    pub last_cooldown_time: f64,
     pub party: Vec<PartyEffect>,
     pub next_party: usize,
-    pub affixes: Vec<usize>,
+    pub affixes: Vec<party::Affix>,
     pub pending: Vec<Candidates>,
     pub window_serial: usize,
     pub combo_boards: Vec<Board>,
+    pub combo_groups: Vec<Vec<(usize, Vec<usize>)>>,
     pub next_modifier: usize,
-    pub next_point: usize,
+    next_point: std::cell::Cell<usize>,
     pub next_object: usize,
     pub next_buff: usize,
     pub next_clock: usize,
@@ -340,109 +547,52 @@ impl World {
     pub fn new(p: &Program) -> Self {
         Self {
             frame: p.initial,
+            panels: attributes::Panels::new(p),
             main: p.first,
             sp: p.sp,
             returned: p.returned,
             pause: p.paused,
-            hp: p.hp,
-            poise: p.poise,
-            seed: p.seed,
+            lives: vec![enemies::Life::default(); p.enemies.len()],
+            enemy_boards: vec![Board::default(); p.enemies.len()],
+            enemies: p
+                .enemies
+                .iter()
+                .map(|e| Vitals::new(e.hp, e.poise))
+                .collect(),
             members: p
                 .actors
                 .iter()
                 .map(|a| Member {
-                    energy: a.energy,
-                    board: Board::defaults(&a.board, 0),
+                    ability: slots::Ability::new(a),
+                    allowed_energy: a.allowed_energy.clone(),
+                    vitals: Vitals::new(a.hp, 0.),
+                    max_energy: a.max_energy,
+                    energy: a.energy as f32 as f64,
+                    board: {
+                        let mut board = Board::defaults(&a.board, 0);
+                        board.apply_text(&a.text);
+                        board
+                    },
                     ..Member::default()
                 })
                 .collect(),
+            combo_groups: vec![Vec::new(); p.combos.len()],
             combo_boards: p
                 .combos
                 .iter()
-                .map(|v| Board::defaults(&v.initial, 0))
+                .map(|v| {
+                    let mut board = Board::defaults(&v.initial, 0);
+                    board.apply_text(&v.text);
+                    board
+                })
                 .collect(),
-            timing: p.inputs.iter().map(|v| v.frame).collect(),
+            schedule: inputs::Schedule::new(p),
+            groups: vec![inputs::Group::default(); p.groups.len()],
+            casts: p.inputs.iter().map(skills::CastIdentity::planned).collect(),
+            dash: dash::Controller::new(&p.skill_rules),
             non_returned: vec![0.; p.inputs.len()],
             next_object: p.actors.len(),
             ..Self::default()
-        }
-    }
-    pub fn inspect(&self, out: &mut Vec<f64>) {
-        out.extend([
-            self.frame as f64,
-            self.sp,
-            self.returned,
-            self.pause,
-            self.hp,
-            self.poise,
-            self.main as f64,
-            self.next as f64,
-            self.seed as f64,
-            self.hits as f64,
-            self.damage,
-            self.members.len() as f64,
-        ]);
-        out.extend(self.members.iter().map(|a| a.energy));
-        out.push(self.skills.len() as f64);
-        for c in &self.skills {
-            out.extend([
-                c.ctx.owner as f64,
-                c.ctx.skill as f64,
-                c.ctx.cast as f64,
-                c.timeline.local,
-                c.paid as u8 as f64,
-            ])
-        }
-        out.push(self.objects.len() as f64);
-        for o in &self.objects {
-            let (elapsed, active) = o
-                .shot
-                .as_ref()
-                .map_or((0., false), |s| (s.elapsed, s.active));
-            out.extend([
-                o.id as f64,
-                o.def as f64,
-                o.ctx.cast as f64,
-                o.remaining,
-                elapsed,
-                active as u8 as f64,
-            ])
-        }
-        out.push(self.buffs.len() as f64);
-        for b in &self.buffs {
-            out.extend([
-                b.id as f64,
-                b.def as f64,
-                b.owner as f64,
-                b.layers as f64,
-                b.remaining,
-                b.enabled as u8 as f64,
-                b.dead as u8 as f64,
-            ])
-        }
-        out.push(self.pending.iter().map(|q| q.windows.len()).sum::<usize>() as f64);
-        for q in &self.pending {
-            for a in &q.windows {
-                out.extend([a.seq as f64, q.owner as f64, a.skill as f64, a.frames])
-            }
-        }
-        out.push(self.cooldowns.len() as f64);
-        for a in &self.cooldowns {
-            out.extend([a.owner as f64, a.skill as f64, a.frames])
-        }
-        out.push(self.global.len() as f64);
-        for a in &self.global {
-            out.extend([a.id as f64, a.ctx.source as f64, a.scale])
-        }
-        out.push(self.buffs.iter().map(|b| b.shields.len()).sum::<usize>() as f64);
-        for b in &self.buffs {
-            for amount in &b.shields {
-                out.extend([b.id as f64, *amount])
-            }
-        }
-        out.push(self.clocks.len() as f64);
-        for d in &self.clocks {
-            out.extend([d.id as f64, d.target as f64, d.scale])
         }
     }
     // 刷新属性会重新注册修正。计算用注册顺序，面板明细仍按 Buff 实例展示。
@@ -451,7 +601,13 @@ impl World {
             .buffs
             .iter()
             .enumerate()
-            .filter(|(_, b)| b.owner == owner && b.enabled && !b.dead && !b.mods.is_empty())
+            .filter(|(_, b)| {
+                b.owner == owner
+                    && b.enabled
+                    && !b.dead
+                    && b.modifier_order != 0
+                    && !b.mods.is_empty()
+            })
             .map(|(i, _)| i)
             .collect();
         list.sort_unstable_by_key(|&i| self.buffs[i].modifier_order);
@@ -461,26 +617,52 @@ impl World {
         self.objects.iter().find(|e| e.id == who)
     }
     pub fn exists(&self, who: usize) -> bool {
-        // 木桩血量耗尽不会改变出场状态。显式退场由场景生命周期控制。
-        who <= self.members.len() || is_point(who) || self.object(who).is_some()
+        if enemy_index(who).is_some() {
+            return self.enemy_alive(who);
+        }
+        who == GOD || who <= self.members.len() || is_point(who) || self.object(who).is_some()
     }
-    pub fn point(&mut self) -> usize {
-        self.next_point += 1;
-        POINT + self.next_point
+    pub fn point(&self) -> usize {
+        let next = self.next_point.get() + 1;
+        self.next_point.set(next);
+        POINT + next
+    }
+    pub fn entity_board(&self, target: usize) -> Option<&Board> {
+        if let Some(index) = enemy_index(target) {
+            return self.enemy_boards.get(index);
+        }
+        if let Some(member) = self.members.get(target - 1) {
+            return Some(&member.board);
+        }
+        self.object(target).map(|o| &o.board)
+    }
+    pub fn entity_board_mut(&mut self, target: usize) -> Option<&mut Board> {
+        if let Some(index) = enemy_index(target) {
+            return self.enemy_boards.get_mut(index);
+        }
+        if let Some(member) = self.members.get_mut(target - 1) {
+            return Some(&mut member.board);
+        }
+        self.objects
+            .iter_mut()
+            .find(|o| o.id == target)
+            .map(|o| &mut o.board)
     }
     pub fn number(&self, target: usize, key: usize) -> Option<Cell> {
-        if target == 0 {
-            return None;
-        }
-        if let Some(m) = self.members.get(target - 1) {
-            return m.board.lookup(key);
-        }
-        self.object(target)?.board.lookup(key)
+        self.entity_board(target)?.lookup(key)
     }
     pub fn lookup(&self, c: Context, b: &Board, key: usize) -> Option<Cell> {
-        b.lookup(key)
-            .or_else(|| self.number(c.owner, key))
-            .or_else(|| self.number(c.source, key))
+        if b.text(key).is_some() {
+            return None;
+        }
+        b.lookup(key).or_else(|| self.number(c.board_owner(), key))
+    }
+    pub fn lookup_text(&self, c: Context, b: &Board, key: usize) -> Option<usize> {
+        if b.numbers.iter().any(|(k, _)| *k == key) {
+            return None;
+        }
+        b.text(key)
+            .or_else(|| self.entity_board(c.board_owner())?.text(key))
     }
     pub fn read(&self, c: Context, b: &Board, v: Value) -> f64 {
         match v {
@@ -500,8 +682,8 @@ impl World {
         }
     }
     pub fn buff_number(&mut self, owner: usize) -> usize {
-        let n = if owner == ENEMY {
-            &mut self.enemy_buff
+        let n = if let Some(index) = enemy_index(owner) {
+            &mut self.enemies[index].last_buff
         } else if owner <= self.members.len() {
             &mut self.members[owner - 1].last_buff
         } else {
@@ -514,12 +696,5 @@ impl World {
         };
         *n += 1;
         *n
-    }
-    pub fn random(&mut self) -> f64 {
-        self.seed = self.seed.wrapping_add(0x6d2b79f5);
-        let mut x = self.seed;
-        x = (x ^ (x >> 15)).wrapping_mul(x | 1);
-        x ^= x.wrapping_add((x ^ (x >> 7)).wrapping_mul(x | 61));
-        ((x ^ (x >> 14)) as f64) / 4294967296.
     }
 }

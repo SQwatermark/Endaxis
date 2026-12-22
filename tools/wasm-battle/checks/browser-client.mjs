@@ -1,54 +1,26 @@
-import { prepareBattle } from '../bridge/plan.mjs';
-import {
-  fromSimulationWorkerResult,
-  projectSkillDiagnostics,
-  restoreCombatReceiptView,
-} from '../compiled/reference.mjs';
+import { projectSkillDiagnostics } from '../compiled/projection.mjs';
+import { prepareBattle } from '../compiled/compiler.mjs';
+import { BattleWorker } from '../compiled/client.mjs';
 import { scenario, makeEdit } from './scenario.mjs';
 import { verify } from './measure.mjs';
 
 function expect(value, message) {
   if (!value) throw Error(message);
 }
-function client(worker) {
-  let serial = 0;
-  return (command, fields = {}, { transfer = [], failure = false, base } = {}) =>
-    new Promise((resolve, reject) => {
-      const id = ++serial;
-      let prefix = base && { source: base, length: base.length };
-      let chunks = 0;
-      worker.onerror = e => reject(Error(e.message + ' ' + e.filename + ':' + e.lineno));
-      worker.onmessage = ({ data }) => {
-        try {
-          expect(data.id === id, 'Unexpected reply id');
-          if ('receiptChunk' in data || 'result' in data)
-            expect(data.receiptPrefix === (base?.length ?? 0), 'Wrong shared receipt prefix');
-          if ('receiptChunk' in data) {
-            const source = restoreCombatReceiptView(data.receiptChunk, 'take', prefix);
-            prefix = { source, length: source.length };
-            chunks++;
-            return;
-          }
-          expect(data.ok === !failure, 'Bad reply ' + command + ' ' + id + ' ' + data.message);
-          if (!data.result) return resolve(data);
-          const result = fromSimulationWorkerResult(data.result, prefix);
-          expect(result.receiptHistory.length === data.entries, 'Wrong total receipt count');
-          resolve({ ...data, chunks, result });
-        } catch (error) {
-          reject(error);
-        }
-      };
-      worker.postMessage({ id, command, ...fields }, transfer);
-    });
+async function rejected(job, message) {
+  try {
+    await job;
+  } catch (error) {
+    expect(message.test(error.message), error.message);
+    return;
+  }
+  throw Error('Expected rejection ' + message);
 }
 
 export async function exercise(inputs, count = 1) {
-  const module = await WebAssembly.compileStreaming(fetch('/compiled/battle.wasm'));
-  const worker = new Worker('/worker.mjs', { type: 'module' });
-  const call = client(worker),
-    rows = [];
+  const battle = await BattleWorker.open();
+  const rows = [];
   try {
-    await call('initialize', { module });
     for (const input of inputs) {
       const test = await scenario(input),
         { svc, scenario: source, end } = test;
@@ -63,25 +35,29 @@ export async function exercise(inputs, count = 1) {
       const expectedCut = { ...prefix, ...projectSkillDiagnostics(prefix.receiptEntries) };
       const expected = edit ? await svc.simulate(edit.changed, end) : official;
       const loadMs = performance.now();
-      await call('load', { plan }, { transfer: [plan.data.buffer] });
+      await battle.load(plan, { transfer: true });
       const loaded = performance.now() - loadMs;
       expect(!plan.data.byteLength, 'program was cloned');
-      const partial = await call('run', { frame: cut });
-      const cutResult = partial.result;
+      const cutResult = await battle.run(cut);
       verify(expectedCut, cutResult, 'prefix ' + input.i);
-      const { checkpoint, entries } = await call('save');
-      const full = await call('run');
-      verify(official, full.result, 'full ' + input.i);
-      let editedChunks;
+      const checkpoint = await battle.save();
+      const { entries } = checkpoint;
+      const full = await battle.run();
+      const fullChunks = battle.receivedChunks;
+      expect(battle.sharedEntries === entries, 'Worker did not reuse the expected receipt prefix');
+      verify(official, full, 'full ' + input.i);
       const branch = async () => {
-        await call('restore', { checkpoint });
-        if (edit) await call('retime', { castId: edit.id, frame: edit.frame });
-        const reply = await call('run', { from: checkpoint }, { base: cutResult.receiptHistory });
-        editedChunks = reply.chunks;
-        return reply.result;
+        // 不等上个命令返回，验证同一队列内的改轴顺序。
+        const pending = [battle.restore(checkpoint)];
+        if (edit) pending.push(battle.retime(edit.id, edit.frame));
+        const [run] = await Promise.all([battle.run(), ...pending]);
+        expect(battle.sharedEntries === entries, 'Wrong restored receipt prefix');
+        return run;
       };
       verify(expected, await branch(), 'edited ' + input.i);
-      await call('run', { from: checkpoint + 1 }, { failure: true });
+      const editedChunks = battle.receivedChunks;
+      await rejected(battle.restore({ ...checkpoint }), /checkpoint/);
+      await rejected(battle.run(end + 1), /frame/);
       const ms = [];
       for (let j = 0; j < count; j++) {
         const start = performance.now();
@@ -93,27 +69,28 @@ export async function exercise(inputs, count = 1) {
           'repeated branch',
         );
       }
-      await call('release', { checkpoint });
-      await call('restore', { checkpoint }, { failure: true });
-      await call('reset');
-      const reload = await call('run');
-      verify(official, reload.result, 'reset ' + input.i);
+      await battle.release(checkpoint);
+      await rejected(battle.restore(checkpoint), /checkpoint/);
+      await battle.reset();
+      const reload = await battle.run();
+      expect(battle.sharedEntries === 0, 'reset must not retain an old prefix');
+      verify(official, reload, 'reset ' + input.i);
       rows.push({
         i: input.i,
         entries,
-        full: full.entries,
-        fullChunks: full.chunks,
+        full: full.receiptHistory.length,
+        fullChunks,
         editedChunks,
         edited: expected.receiptEntries.length,
         cut,
         modified: !!edit,
-        wasmBytes: reload.bytes,
+        wasmBytes: battle.bytes,
         loaded,
         ms,
       });
     }
     return { rows };
   } finally {
-    worker.terminate();
+    battle.close();
   }
 }

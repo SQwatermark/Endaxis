@@ -7,12 +7,13 @@ import { indexCorpus } from './inputs.mjs';
 
 const base = import.meta.dirname;
 const {
-  values: { corpus, manifest, chrome, benchmark },
+  values: { corpus, manifest, chrome, benchmark, edits },
 } = parseArgs({
   options: {
     corpus: { type: 'string' },
     manifest: { type: 'string' },
     chrome: { type: 'boolean' },
+    edits: { type: 'boolean' },
     benchmark: { type: 'boolean' },
   },
 });
@@ -37,22 +38,22 @@ const read = name => JSON.parse(readFileSync(resolve(base, 'analysis', name + '.
 for (const folder of ['analysis', 'compiled', 'examples'])
   mkdirSync(resolve(base, folder), { recursive: true });
 
-run('bridge/host');
-run('bridge/build');
-run('bridge/standalone');
+run('build', '--checks');
 run('checks/examples');
 run('checks/survey', 'fixture');
+run('checks/survey', 'operators');
 run('checks/cuts');
+run('checks/native');
 await indexCorpus(corpus, manifest);
+if (corpus || manifest) run('checks/native', '--corpus');
 run('checks/survey', 'real');
 const selected = read('real-results')
   .filter(x => x.status === 'exact' && x.inputs)
   .map(x => x.name);
 run('bridge/build', '--coverage');
 run('checks/coverage');
-run('checks/workload');
 assert.ok(selected.length, 'No verified non-empty scenario. See analysis/real-results.json');
-run('checks/variants');
+run('checks/variants', ...(edits ? ['--edits'] : []));
 const { rows, modes } = read('variants');
 assert.equal(rows.length, modes.length * selected.length);
 assert.ok(
@@ -62,6 +63,6 @@ assert.ok(
 if (chrome || benchmark)
   run('checks/transport', ...(manifest || corpus ? ['--examples'] : []), ...selected);
 if (benchmark) {
-  run('checks/benchmark', 'chrome', 10, ...selected);
+  run('checks/benchmark', 'chrome', 5, ...selected);
   run('checks/status');
 }

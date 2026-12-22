@@ -12,7 +12,7 @@ impl Engine<'_> {
         self.change_control(next.actor, 0, false)
     }
     pub fn tag_query(&self, actor: usize, query: &TagFilter) -> bool {
-        actions::matches(&query.tags, query.mode, |key| self.tagged(actor, key))
+        conditions::matches(&query.tags, query.mode, |key| self.tagged(actor, key))
     }
     // 手动切人发生在资源更新前，技能引起的切人发生在输入判定前。
     // 先完成新旧主控的状态变更，再按队伍顺序通知监听器。
@@ -22,7 +22,12 @@ impl Engine<'_> {
             return Ok(());
         }
         if cast == 0 && self.w.presentation {
-            emit!(self, ControlBlocked, if next == 0 { old } else { next })
+            self.log.record(
+                self.w.frame,
+                Event::ControlBlocked {
+                    actor: if next == 0 { old } else { next },
+                },
+            )
         }
         let mut changes = [old, next];
         changes.sort_unstable();
@@ -37,7 +42,24 @@ impl Engine<'_> {
                     &self.p.control.enter
                 };
                 if self.tag_query(id, query) {
-                    emit!(self, ControlTag, next, id, cast, by_skill as u8)
+                    self.log.record(
+                        self.w.frame,
+                        Event::ControlTag {
+                            actor: next,
+                            blocked_actor: id,
+                            cast,
+                            by_skill,
+                        },
+                    )
+                }
+            }
+        }
+        if let Some(seconds) = self.p.control.switch_seconds {
+            if old != 0 && next != 0 {
+                self.w.members[next - 1].center.switch_ready = None;
+                if !self.tag_query(next, &self.p.control.keep) {
+                    self.w.members[old - 1].center.switch_ready =
+                        Some(self.w.frame + (seconds * 30.).ceil() as i32);
                 }
             }
         }
@@ -46,6 +68,9 @@ impl Engine<'_> {
             self.w.members[actor - 1].chain = AttackChain::default();
             if actor == next && !self.tag_query(actor, &self.p.control.keep) {
                 self.interrupt(actor, 0, true)?
+            }
+            if actor != next {
+                self.leave_dash(actor)?
             }
         }
         for actor in changes.into_iter().filter(|&v| v != 0) {
@@ -65,8 +90,270 @@ impl Engine<'_> {
             )?;
         }
         if cast != 0 {
-            emit!(self, Control, cast, by_skill as u8)
+            self.log
+                .record(self.w.frame, Event::Control { cast, by_skill })
         }
         Ok(())
+    }
+}
+
+impl Engine<'_> {
+    pub fn input_gate(&self, owner: usize, index: usize) -> bool {
+        self.p
+            .control
+            .gates
+            .get(index)
+            .is_some_and(|g| self.tag_query(owner, &g.filter))
+    }
+
+    fn blocker(&self, owner: usize, key: usize) -> Option<usize> {
+        let gates = &self.p.control.gates;
+        if gates.is_empty() {
+            return None;
+        }
+        if let Some(i) = (0..2).find(|&i| self.input_gate(owner, i)) {
+            return Some(i);
+        }
+        let gated = |i| self.input_gate(owner, i).then_some(i);
+        match self.native_type(owner, key) {
+            Native::attack | Native::breakingAttack => gated(2),
+            Native::normalSkill => gated(3)
+                .or_else(|| {
+                    if self.skill_binding(owner, key).is_some_and(|d| d.additional) {
+                        None
+                    } else {
+                        gated(4)
+                    }
+                })
+                .or_else(|| {
+                    if self.player_slot(owner, Category::battleSkill) == Some(key) {
+                        gated(5)
+                    } else {
+                        None
+                    }
+                }),
+            Native::comboSkill => gated(3).or_else(|| gated(6)),
+            Native::extraActiveSkill | Native::ultimateSkill => gated(3),
+            Native::dodge => gated(7),
+            _ => None,
+        }
+    }
+
+    fn gate_report(&mut self, c: Context, assessed: usize, index: usize) {
+        let gate = &self.p.control.gates[index];
+        let native = if index < 2 {
+            0
+        } else {
+            self.native_type(c.owner, assessed)
+        };
+        let mut tags = Vec::new();
+        if matches!(gate.filter.mode, Match::HasAny | Match::HasAll) {
+            let mut covered = Vec::new();
+            for candidate in &gate.candidates {
+                if self.exact_operator_tag(c.owner, candidate.key) {
+                    tags.push(candidate.key);
+                    covered.extend_from_slice(&candidate.roots);
+                }
+            }
+            for &root in &gate.filter.tags {
+                if !covered.contains(&root) && self.tagged(c.owner, root) {
+                    tags.push(root);
+                }
+            }
+        }
+        self.log.record(
+            self.w.frame,
+            Event::SkillGate {
+                cast: c.cast,
+                assessed,
+                native,
+                gate: gate.name,
+                tags,
+            },
+        );
+    }
+
+    // 处决先按按钮选技条件筛选。中断窗口只在确定实际候选技能后判断。
+    fn available_finisher(&self, owner: usize) -> Option<usize> {
+        if self.w.presentation || !self.alive(owner) {
+            return None;
+        }
+        let actor = &self.p.actors[owner - 1];
+        let target = self.w.main_enemy();
+        if target == NONE
+            || !self.tagged(target, self.p.control.finisher_enabled)
+            || self.tagged(owner, self.p.control.finisher_disabled)
+        {
+            return None;
+        }
+        let key = *actor
+            .attacks
+            .iter()
+            .find(|&&v| self.native_type(owner, v) == Native::breakingAttack)?;
+        if self.blocker(owner, key).is_some() || !self.skill_can_cast(owner, key) {
+            return None;
+        }
+        let skill = self.skill_binding(owner, key)?.program;
+        if skill == 0 {
+            return None;
+        }
+        let c = self.skill_context(owner, skill, 0);
+        self.costs(c, self.w.frame < 0)
+            .iter()
+            .all(|&(sp, n)| {
+                let available = if sp {
+                    self.w.sp
+                } else {
+                    self.w.members[owner - 1].energy
+                };
+                n <= available + 1e-4
+            })
+            .then_some(key)
+    }
+
+    fn input_resolution(&self, c: Context, action: usize) -> std::result::Result<usize, usize> {
+        let owner = c.owner;
+        let actor = &self.p.actors[owner - 1];
+        let k = &self.p.skills[c.skill - 1];
+        if action == Category::comboSkill {
+            if let Some((first, w)) = self.first_combo() {
+                if first == owner && w.slot == 0 {
+                    return Ok(w.skill);
+                }
+            }
+        }
+        let basic = !actor.attacks.is_empty()
+            && (action == Category::basicAttack || (action == 0 && actor.attacks.contains(&k.id)));
+        let route = self
+            .skill_slot(owner, k.id)
+            .filter(|v| v.routed && (action == 0 || action == v.category));
+        if basic && route.is_some() {
+            return Err(1);
+        }
+        if let Some(v) = route {
+            return self.current_slot(owner, v.key).ok_or(2);
+        }
+        if !basic {
+            return Err(
+                if actor.attacks.is_empty() && !actor.slots.iter().any(|v| v.routed) {
+                    0
+                } else {
+                    2
+                },
+            );
+        }
+        if self.in_air(owner) {
+            return Err(3);
+        }
+        if k.category == Category::plungingAttack {
+            return Ok(k.id);
+        }
+        if let Some(key) = self.available_finisher(owner) {
+            return Ok(key);
+        }
+        let active = self
+            .w
+            .skills
+            .iter()
+            .find(|r| r.ctx.owner == owner)
+            .map(|r| r.ctx.cast);
+        let key = self.basic_route(owner, active);
+        if key == 0 {
+            Err(4)
+        } else {
+            Ok(key)
+        }
+    }
+
+    // 手排始终提交输入指定的技能。按钮映射只决定诊断中检查哪个技能的标签和打断优先级。
+    pub fn diagnose_input(&mut self, c: Context, action: usize) {
+        let k = &self.p.skills[c.skill - 1];
+        if self.native_type(c.owner, k.id) == Native::attack {
+            let state = &self.w.members[c.owner - 1].center;
+            let input = state.attack_input_blocked();
+            let transition = state.attack_transition_blocked();
+            if input || transition {
+                self.log.record(
+                    self.w.frame,
+                    Event::DashBlocked {
+                        cast: c.cast,
+                        id: state.id,
+                        input,
+                        transition,
+                    },
+                );
+            }
+        }
+        let resolution = self.input_resolution(c, action);
+        let assessed = resolution.unwrap_or(k.id);
+        let blocker = self.blocker(c.owner, assessed);
+        if let Some(i) = blocker.filter(|&v| v < 2) {
+            self.gate_report(c, assessed, i)
+        }
+        if self.w.presentation {
+            self.log
+                .record(self.w.frame, Event::BlockedPresentation { cast: c.cast })
+        }
+        match resolution {
+            Ok(key) if key != k.id => self.log.record(
+                self.w.frame,
+                Event::Mismatch {
+                    cast: c.cast,
+                    skill: key,
+                },
+            ),
+            Err(reason) => self.log.record(
+                self.w.frame,
+                Event::InputUnknown {
+                    cast: c.cast,
+                    reason,
+                    action,
+                },
+            ),
+            _ => (),
+        }
+        if let Some(i) = blocker.filter(|&v| v >= 2) {
+            self.gate_report(c, assessed, i)
+        }
+        let Some(current) = self.w.skills.iter().find(|v| v.ctx.owner == c.owner) else {
+            return;
+        };
+        let old = &self.p.skills[current.ctx.skill - 1];
+        let (transition, kind) = if assessed == k.id {
+            (k.transition, k.category)
+        } else {
+            self.skill_binding(c.owner, assessed)
+                .map_or((assessed, 0), |v| (v.transition, v.category))
+        };
+        if current
+            .scope
+            .allowed
+            .iter()
+            .any(|&(_, id)| id == transition)
+            || kind == Category::plungingAttack
+            || slots::priority(self.native_type(c.owner, assessed))
+                > slots::priority(self.native_type(c.owner, old.id))
+        {
+            return;
+        }
+        match self.can_interrupt(current) {
+            Some(true) => (),
+            Some(false) => self.log.record(
+                self.w.frame,
+                Event::Blocked {
+                    cast: c.cast,
+                    current_cast: current.ctx.cast,
+                    timeline_frame: current.scope.local_frame.round_ties_even(),
+                    assessed,
+                },
+            ),
+            None => self.log.record(
+                self.w.frame,
+                Event::InterruptionUnknown {
+                    cast: c.cast,
+                    assessed,
+                },
+            ),
+        }
     }
 }

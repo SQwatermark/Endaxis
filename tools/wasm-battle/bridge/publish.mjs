@@ -1,89 +1,202 @@
 import {
   CombatReceiptCollector,
-  createBuffReceipts,
-  attributeModifierValues,
-  CombatResources,
+  buffDamageSignature,
+  createBuffReceiptProjection,
+  projectBuffAttributes,
+  projectBuffDamageEffect,
+  projectCombatResources,
   collectScenarioResult,
   projectSkillDiagnostics,
-} from '../compiled/reference.mjs';
+} from '../compiled/projection.mjs';
 import { events } from './session.mjs';
-import { enums } from './schema.mjs';
-import { damageReceipt } from './damage-receipt.mjs';
+import { createSkillReceipts } from './skill-receipts.mjs';
+import { enums, constants } from '../compiled/layout.mjs';
+const { GOD, BATTLE, ENEMY, ADDITIONAL_ENEMIES, POINT } = constants.entity;
+const isEnemy = n => n === ENEMY || (n >= ADDITIONAL_ENEMIES && n < POINT);
+import {
+  beginHit,
+  burstTypes,
+  damageDetail,
+  damageReceipt,
+  effectCastId,
+} from './damage-receipt.mjs';
 
 // 这里只展开已发生的事实。恢复切面时用同一帧的回执前缀和实例身份，绝不回放动作。
 export function receiptStream(plan, prefix) {
-  const meta = plan.meta,
+  const meta = { ...plan.meta, casts: (prefix?.casts ?? plan.meta.casts).slice() },
     N = meta.actorIds.length;
   const collector = new CombatReceiptCollector(prefix?.history),
     buffs = new Map(prefix?.buffs);
-  const host = n => (n > N ? 'ability-entity:' + (n - N) : n ? meta.actorIds[n - 1] : meta.enemy);
+  const host = n => {
+    if (n === BATTLE) return 'battle';
+    if (n === GOD) return 'god-entity';
+    if (isEnemy(n)) return meta.enemies[n === ENEMY ? 0 : n - ADDITIONAL_ENEMIES];
+    if (n >= POINT) return undefined;
+    return n > N ? 'ability-entity:' + (n - N) : meta.actorIds[n - 1];
+  };
   const entity = n => ({ kind: 'abilityEntity', instanceId: n - N });
-  const runtimeSource = n => (n > N ? entity(n) : { kind: 'operator', operatorId: host(n) });
-  const root = n => meta.skills[meta.casts[n].skill];
-  const info = n => (n ? { originCastId: meta.casts[n].id } : undefined);
-  const producer = (n, cast, actor, actionId) =>
-    n < 0
-      ? entity(-n)
-      : n > 0
-        ? { kind: 'buff', ...buffs.get(n).reference }
+  const runtimeSource = n => {
+    if (n === GOD) return { kind: 'godEntity' };
+    if (isEnemy(n)) return { kind: 'enemy', enemyId: host(n) };
+    return n > N ? entity(n) : { kind: 'operator', operatorId: host(n) };
+  };
+  const root = n => meta.skills[meta.casts[n].originSkill ?? meta.casts[n].skill];
+  const placement = n =>
+    meta.casts[n]?.generated
+      ? meta.casts[n].placement
+      : (meta.casts[n]?.placement ?? meta.casts[n]?.id);
+  const castId = n => meta.casts[n]?.id;
+  const producer = (source, cast, actor, actionId) =>
+    source?.kind === 'abilityEntity'
+      ? entity(source.id)
+      : source?.kind === 'buff'
+        ? { kind: 'buff', ...buffs.get(source.id).reference }
         : {
             kind: 'action',
             ownerId: host(actor ?? meta.casts[cast].actor),
-            actionId: actionId ?? meta.casts[cast].id,
+            actionId: actionId ?? placement(cast) ?? meta.skills[meta.casts[cast]?.skill]?.id,
           };
-  const view = { meta, host, root, producer, buffs, collector };
+  const objectProducer = (id, cast, owner, origin) => {
+    const action = meta.origins[origin]?.action;
+    if (!id && action === undefined && !cast) return undefined;
+    return producer(id, cast, owner, action);
+  };
+  function buffProducer(r, buff) {
+    if (r.independent || buff.environment) return undefined;
+    if (r.global) return { kind: 'globalBuff', instanceId: r.global };
+    return objectProducer(r.cause, r.cast, r.action_owner, r.origin);
+  }
+  const entityCast = cast => {
+    const castId = meta.casts[cast]?.id;
+    return castId === undefined ? {} : { castId };
+  };
+  const view = { operators: plan.compiled.operators, meta, host, root, producer, buffs, collector };
   let frame = 0,
     time = 0;
   const add = entry => collector.record({ frame, time, ...entry }, 'take');
-  const castKeys = cast => ({ skillId: root(cast).id, castId: meta.casts[cast].id });
-  const command = (event, who, cast, skill, fields) =>
+  const castKeys = cast => ({
+    skillId: meta.skills[meta.casts[cast].skill].id,
+    ...(placement(cast) === undefined ? {} : { castId: placement(cast) }),
+  });
+  const command = (event, who, cast, skill, fields, producedBy) =>
     add({
       event,
       sourceId: host(who),
+      ...(producedBy === undefined ? {} : { producedBy }),
       data: {
         skillId: meta.skills[skill].id,
-        ...(who <= N && cast ? { castId: meta.casts[cast].id } : {}),
+        ...(who <= N && placement(cast) !== undefined ? { castId: placement(cast) } : {}),
         ...fields,
       },
     });
   const input = (event, n, fields) =>
     command(event, meta.casts[n].actor, n, meta.casts[n].skill, fields);
-  const hook = createBuffReceipts(add);
+  const buffReceipts = createBuffReceiptProjection(add);
+  const sourceSkill = (cast, origin, program) => {
+    const running = meta.skills[program];
+    if (running && running.category !== 'auxiliary') return running.id;
+    return meta.origins[origin]?.action ?? (cast ? root(cast).id : running?.id);
+  };
+  const skillReceipts = createSkillReceipts({
+    meta,
+    host,
+    add,
+    input,
+    placement,
+    producer,
+    sourceSkill,
+  });
   function append(trace) {
     const calculations = [],
       pendingHits = [];
     let changes = [],
-      mods = [],
-      damageEffects = [],
-      panel = null;
+      damageEffects = [];
+    // 初次施加期间允许嵌套回调。每个实例独立保留刷新前的槽值，切面中的记录只读。
+    const priorEffects = new Map();
+    function buffEffects(id, layers, refresh) {
+      const buff = buffs.get(id);
+      const attributes = projectBuffAttributes(changes, layers);
+      const damage = damageEffects;
+      const signature = buffDamageSignature(damage);
+      if (refresh) {
+        const prior = priorEffects.get(id);
+        const previous = buff.attributes ?? (prior ? projectBuffAttributes(prior) : attributes);
+        buffReceipts.modifiersRefreshed(
+          buff,
+          previous,
+          attributes,
+          damage,
+          buff.signature !== signature,
+        );
+      }
+      buffs.set(id, { ...buff, attributes, signature });
+      priorEffects.delete(id);
+      changes = [];
+      damageEffects = [];
+      return { attributes, damage };
+    }
     for (const [name, f, r] of events(trace)) {
       frame = f;
       time = f / 30;
-      const [a, b, c, d, k, g, h, i] = r;
+
       switch (name) {
         case 'PassiveUi':
           add({
             event: 'CharacterPassiveUiValueChanged',
-            sourceId: host(a),
-            targetId: host(b),
-            data: { value: c },
+            sourceId: host(r.source),
+            targetId: host(r.target),
+            data: { value: r.value },
           });
           break;
-        case 'SpawnEnemy':
+        case 'ItemUsed':
+          add({
+            event: 'ConsumableUsed',
+            sourceId: host(r.actor),
+            targetId: host(r.actor),
+            data: { useId: meta.strings[r.id], consumableId: meta.strings[r.item] },
+          });
+          break;
+        case 'EnemyLife': {
+          const phases = ['unspawned', 'present', 'absent', 'dead'];
           add({
             event: 'EnemyLifecycleChanged',
-            targetId: meta.enemy,
-            data: { transition: 'spawn', previous: 'unspawned', current: 'present' },
+            frame: r.tick,
+            time: r.tick / 30,
+            targetId: host(r.enemy),
+            data: {
+              transition:
+                r.phase === 3
+                  ? 'death'
+                  : r.phase === 2
+                    ? 'leave'
+                    : r.previous === 0
+                      ? 'spawn'
+                      : 'enter',
+              previous: phases[r.previous],
+              current: phases[r.phase],
+            },
+          });
+          break;
+        }
+        case 'ClearHealth':
+          add({
+            event: 'EnemyHealthCleared',
+            sourceId: host(r.owner),
+            targetId: host(r.owner),
+            data: { previousHealth: r.old, currentHealth: 0 },
           });
           break;
         case 'Initializer': {
-          const { kind, key } = meta.origins[b],
+          const { kind, key } = meta.origins[r.origin],
             passive = kind === 'passive';
           add({
             event: passive ? 'PassiveSkillEnabled' : 'OperatorUpgradeInitialized',
-            sourceId: host(a),
+            sourceId: host(r.owner),
             data: passive
-              ? { passiveKey: key, ...(c ? { abilityEntityId: meta.summons[c].id } : {}) }
+              ? {
+                  passiveKey: key,
+                  ...(r.definition ? { abilityEntityId: meta.summons[r.definition].id } : {}),
+                }
               : { key },
           });
           break;
@@ -91,80 +204,99 @@ export function receiptStream(plan, prefix) {
         case 'ControlBlocked':
           add({
             event: 'ControlInputBlockedByPresentation',
-            sourceId: host(a),
+            sourceId: host(r.actor),
             data: { switchKind: 'manual' },
           });
           break;
         case 'ControlTag':
           add({
             event: 'ControlSwitchBlockedByTag',
-            sourceId: host(a),
-            targetId: host(b),
+            sourceId: host(r.actor),
+            targetId: host(r.blocked_actor),
             data: {
-              blocker: a === b ? 'CantSwitchToCenter' : 'CantMainCharSwitched',
-              switchKind: !c ? 'manual' : d ? 'skill' : 'automatic',
-              ...(c ? castKeys(c) : {}),
+              blocker: r.actor === r.blocked_actor ? 'CantSwitchToCenter' : 'CantMainCharSwitched',
+              switchKind: !r.cast ? 'manual' : r.by_skill ? 'skill' : 'automatic',
+              ...(r.cast ? castKeys(r.cast) : {}),
             },
           });
           break;
         case 'Control':
           add({
-            event: b ? 'SkillControlSwitched' : 'AutomaticControlSwitched',
-            sourceId: host(meta.casts[a].actor),
-            data: { castId: meta.casts[a].id },
+            event: r.by_skill ? 'SkillControlSwitched' : 'AutomaticControlSwitched',
+            sourceId: host(meta.casts[r.cast].actor),
+            data: { castId: placement(r.cast) },
           });
           break;
-        case 'Sp': {
+        case 'SpRecovery':
+        case 'SpGain':
+        case 'SpCost': {
           const data = {
             recipient: 'team',
-            baseValue: k,
-            requestedValue: k,
-            actualValue: h - g,
-            previousValue: g,
-            currentValue: h,
-            ...(d ? { gainKind: 'gain' } : {}),
+            baseValue: r.base,
+            requestedValue: r.base,
+            actualValue: r.current - r.previous,
+            previousValue: r.previous,
+            currentValue: r.current,
           };
-          if (!a && !i) add({ event: 'SpChanged', data: { ...data, source: 'autoRecovery' } });
-          else if (d)
+          if (name === 'SpRecovery')
             add({
               event: 'SpChanged',
-              sourceId: host(b),
-              producedBy: producer(c, a, b, a ? undefined : meta.origins[r[10]]?.action),
+              data: { ...data, gainKind: 'gain', source: 'autoRecovery' },
+            });
+          else if (name === 'SpGain')
+            add({
+              event: 'SpChanged',
+              sourceId: host(r.source),
+              producedBy: producer(r.cause, r.cast, r.source, meta.origins[r.origin]?.action),
               data: {
-                ...(a ? { skillId: root(a).id } : {}),
+                skillId: sourceSkill(r.cast, r.origin, r.skill),
                 ...data,
-                requestedValue: r[9],
-                gainKind: meta.strings[r[8]],
-                spGainSource: meta.strings[i],
+                requestedValue: r.requested,
+                gainKind: meta.strings[r.method],
+                spGainSource: meta.strings[r.origin_kind],
               },
             });
-          else input('SpChanged', a, data);
+          else input('SpChanged', r.cast, data);
           break;
         }
         case 'Energy': {
           const data = {
             recipient: 'operator',
-            baseValue: k,
-            requestedValue: g,
-            applied: !!r[8],
-            actualValue: i - h,
-            previousValue: h,
-            currentValue: i,
+            baseValue: r.base,
+            requestedValue: r.requested,
+            applied: r.applied,
+            actualValue: r.current - r.previous,
+            previousValue: r.previous,
+            currentValue: r.current,
           };
           add({
             event: 'UltimateEnergyChanged',
-            sourceId: host(b),
-            targetId: host(c),
-            ...(r[9] ? {} : { producedBy: producer(d, a) }),
-            data: { ...(r[9] ? castKeys(a) : { skillId: root(a).id }), ...data },
+            sourceId: host(r.source),
+            targetId: host(r.target),
+            ...(r.payment || r.clamped
+              ? {}
+              : {
+                  producedBy: producer(r.cause, r.cast, r.source, meta.origins[r.origin]?.action),
+                }),
+            data: {
+              ...(r.clamped
+                ? { operatorId: host(r.target) }
+                : r.payment
+                  ? castKeys(r.cast)
+                  : { skillId: sourceSkill(r.cast, r.origin, r.skill) }),
+              ...data,
+            },
           });
           break;
         }
         case 'ComboMissing':
-          input('ComboWindowUnavailableAtStart', a, {
-            reason: b ? 'releaseOrderMismatch' : 'windowMissing',
-            expectedOperatorId: b ? host(b) : null,
-            expectedSkillId: c ? meta.strings[c] : null,
+          input('ComboWindowUnavailableAtStart', r.cast, {
+            reason: ['windowMissing', 'releaseOrderMismatch', 'skillStageMismatch', 'comboLocked'][
+              r.reason
+            ],
+            ...(r.unmodeled ? { triggerNotModeled: true } : {}),
+            expectedOperatorId: r.expected ? host(r.expected) : null,
+            expectedSkillId: r.skill ? meta.strings[r.skill] : null,
           });
           break;
         case 'ComboOpened':
@@ -172,398 +304,454 @@ export function receiptStream(plan, prefix) {
         case 'ComboConsumed':
           add({
             event: name.replace('Combo', 'ComboWindow'),
-            sourceId: host(a),
+            sourceId: host(r.owner),
             data: {
-              windowSequence: b,
-              nextSkillKey: meta.strings[c],
-              ...(name === 'ComboOpened' ? { blackboardValueCount: 0, remainingFrames: d } : {}),
+              windowSequence: r.sequence,
+              nextSkillKey: meta.strings[r.skill],
+              ...(name === 'ComboOpened'
+                ? { blackboardValueCount: 0, remainingFrames: r.frames }
+                : {}),
             },
           });
           break;
         case 'CooldownSet':
           add({
             event: 'SkillCooldownAdjusted',
-            sourceId: host(a),
+            sourceId: host(r.owner),
             data: {
-              skillId: meta.strings[b],
-              operation: c ? 'reduce' : 'set',
-              basis: d ? 'baseDurationRatio' : 'absoluteFrames',
-              value: k,
-              remainingFrames: g,
-              ready: !!h,
+              skillId: meta.strings[r.skill],
+              operation: r.reduce ? 'reduce' : 'set',
+              basis: r.ratio ? 'baseDurationRatio' : 'absoluteFrames',
+              value: r.value,
+              remainingFrames: r.frames,
+              ready: r.ready,
             },
           });
           break;
-        case 'Instant': {
-          const buff = k > 0 ? buffs.get(k) : undefined;
-          mods.push({
-            kind: 'attribute',
-            sourceId: host(a),
-            ...(buff
-              ? { buffId: buff.definition.id, buff: buff.reference, sourceActionId: undefined }
-              : { sourceActionId: meta.casts[b].id }),
-            side: 'attacker',
-            attribute: meta.strings[c],
-            slot: g ? 'finalMultiplier' : 'baseAddition',
-            value: d,
-          });
-          break;
-        }
+
         case 'Ready':
           add({
             event: 'SkillCooldownReady',
-            sourceId: host(a),
-            data: { skillId: meta.strings[b] },
+            sourceId: host(r.owner),
+            data: { skillId: meta.strings[r.skill] },
           });
           break;
         case 'Cooldown':
-          input(c ? 'SkillCooldownReserved' : 'SkillCooldownUnavailableAtStart', a, {
-            remainingFrames: b,
+          input(r.deferred ? 'SkillCooldownReserved' : 'SkillCooldownUnavailableAtStart', r.cast, {
+            remainingFrames: r.frames,
           });
           break;
         case 'Presentation':
           add({
             event: 'UltimatePresentationChanged',
-            sourceId: host(a),
+            sourceId: host(r.source),
             data: {
-              sourceActionId: root(b).id,
-              active: !!c,
-              showUi: !c,
-              sourceCastId: meta.casts[b].id,
+              sourceActionId: sourceSkill(r.cast, r.origin, r.skill),
+              active: r.active,
+              showUi: !r.active,
+              ...(meta.casts[r.cast]?.id === undefined
+                ? {}
+                : { sourceCastId: meta.casts[r.cast].id }),
             },
           });
           break;
         case 'Start':
+          command(
+            'SkillStarted',
+            r.owner,
+            r.cast,
+            r.skill,
+            undefined,
+            objectProducer(r.cause, r.action_cast, r.owner, r.action_origin),
+          );
+          break;
         case 'End':
-          command(name === 'Start' ? 'SkillStarted' : 'SkillEnded', a, b, c);
+          command('SkillEnded', r.owner, r.cast, r.skill);
           break;
         case 'Input':
-          input('SkillInputProcessed', a, { accepted: true, scheduledActualFrame: frame });
+          input('SkillInputProcessed', r.cast, {
+            accepted: r.accepted,
+            scheduledActualFrame: r.scheduled,
+          });
           break;
         case 'SlotChanged':
           add({
             event: 'SkillSlotChanged',
-            sourceId: host(a),
+            sourceId: host(r.owner),
             data: {
-              skillSlotKey: meta.strings[b],
-              targetSkillKey: meta.strings[c],
-              previousSkillKey: meta.strings[d],
-              inheritOriginSkillCooldownProgress: !!k,
-              ...(g >= 0 ? { inheritedCooldownProgress: g } : {}),
+              skillSlotKey: meta.strings[r.key],
+              targetSkillKey: meta.strings[r.target],
+              previousSkillKey: meta.strings[r.previous],
+              inheritOriginSkillCooldownProgress: r.inherit,
+              ...(r.progress >= 0 ? { inheritedCooldownProgress: r.progress } : {}),
             },
           });
           break;
         case 'Mismatch':
-          input('SkillInputResolvedToDifferentSkill', a, { actualSkillId: meta.strings[b] });
+          input('SkillInputResolvedToDifferentSkill', r.cast, {
+            actualSkillId: meta.strings[r.skill],
+          });
           break;
         case 'BlockedPresentation':
-          input('SkillInputBlockedByPresentation', a, {});
+          input('SkillInputBlockedByPresentation', r.cast, {});
           break;
         case 'Blocked':
-          input('SkillInputCannotInterruptCurrentSkill', a, {
-            assessedSkillId: meta.strings[d],
-            currentCastId: meta.casts[b].id,
-            currentSkillId: root(b).id,
-            currentSkillTimelineFrame: c,
+          input('SkillInputCannotInterruptCurrentSkill', r.cast, {
+            assessedSkillId: meta.strings[r.assessed],
+            ...(placement(r.current_cast) === undefined
+              ? {}
+              : { currentCastId: placement(r.current_cast) }),
+            currentSkillId: meta.skills[meta.casts[r.current_cast].skill].id,
+            currentSkillTimelineFrame: r.timeline_frame,
           });
           break;
         case 'Boundary':
           add({
             event: 'SkillOperableBoundaryReached',
-            sourceId: host(meta.casts[a].actor),
-            data: { castId: meta.casts[a].id, durationFrames: b },
+            sourceId: host(meta.casts[r.cast].actor),
+            data: { castId: placement(r.cast), durationFrames: r.duration },
           });
           break;
         case 'Interrupt':
-          command(
-            'SkillInterrupted',
-            a,
-            b,
-            c,
-            d
-              ? { reason: 'castNextSkill', nextCastId: meta.casts[d].id }
-              : { reason: k ? 'enterFreeState' : 'default' },
-          );
+          command('SkillInterrupted', r.owner, r.cast, r.skill, {
+            reason: enums.InterruptKind[r.reason],
+            ...(placement(r.successor) === undefined ? {} : { nextCastId: placement(r.successor) }),
+          });
           break;
         case 'Jumped':
-          command('SkillTimelineJumped', a, b, c, { destinationFrame: d });
+          command('SkillTimelineJumped', r.owner, r.cast, r.skill, {
+            destinationFrame: r.destination,
+          });
           break;
         case 'Opened':
         case 'Closed':
-          command(name === 'Opened' ? 'TimelineActionStarted' : 'TimelineActionEnded', a, b, c, {
-            startFrame: d,
-          });
+          command(
+            name === 'Opened' ? 'TimelineActionStarted' : 'TimelineActionEnded',
+            r.owner,
+            r.cast,
+            r.skill,
+            {
+              startFrame: r.start,
+            },
+          );
           break;
         case 'Cost':
-          command('SkillCostApplied', a, b, c, {
-            nonReturnedSpCost: d,
-            ...(a > N ? {} : { remainingSp: k, remainingUltimateEnergy: g }),
+          command('SkillCostApplied', r.owner, r.cast, r.skill, {
+            nonReturnedSpCost: r.paid,
+            ...(r.owner > N ? {} : { remainingSp: r.sp, remainingUltimateEnergy: r.energy }),
           });
           break;
         case 'CostMissing':
-          input(b ? 'SkillCostUnavailableAtPayment' : 'SkillCostUnavailableAtStart', a, {
-            ...(c ? { spNeed: c, spCurrent: d } : {}),
-            ...(k ? { ultimateEnergyNeed: k, ultimateEnergyCurrent: g } : {}),
-          });
+        case 'CostRejected':
+          input(
+            name === 'CostRejected'
+              ? 'SkillCostRejected'
+              : r.payment
+                ? 'SkillCostUnavailableAtPayment'
+                : 'SkillCostUnavailableAtStart',
+            r.cast,
+            {
+              ...(r.sp_cost ? { spNeed: r.sp_cost, spCurrent: r.sp } : {}),
+              ...(r.energy_cost
+                ? { ultimateEnergyNeed: r.energy_cost, ultimateEnergyCurrent: r.energy }
+                : {}),
+            },
+          );
           break;
         case 'Step':
-          command('CombatStepReached', a, b, c, { kind: meta.instructions[d].name });
+          command('CombatStepReached', r.owner, r.cast, r.skill, {
+            kind: meta.instructions[r.pc].name,
+          });
           break;
         case 'Test':
-          command('CombatConditionEvaluated', a, b, c, {
-            kind: meta.instructions[d].checks?.[g] ?? meta.instructions[d].check,
-            passed: !!k,
+          command('CombatConditionEvaluated', r.owner, r.cast, r.skill, {
+            kind: meta.instructions[r.pc].checks?.[r.index] ?? meta.instructions[r.pc].check,
+            passed: r.passed,
           });
           break;
         case 'Launch': {
-          const who = meta.casts[a].actor;
+          const who = r.source;
           add({
             event: 'ProjectileLaunched',
             sourceId: host(who),
-            subject: entity(b),
-            producedBy: producer(d, a),
+            subject: entity(r.id),
+            producedBy: objectProducer(r.cause, r.cast, r.owner, r.origin),
             runtimeSource: runtimeSource(who),
-            data: { projectileId: meta.instructions[c].projectile, castId: meta.casts[a].id },
+            data: { projectileId: meta.instructions[r.pc].projectile, ...entityCast(r.cast) },
           });
           break;
         }
         case 'Spawn':
           add({
             event: 'AbilityEntitySpawned',
-            subject: entity(a),
-            producedBy: producer(d, c),
-            runtimeSource: runtimeSource(b),
-            sourceId: host(b),
-            targetId: host(a),
+            subject: entity(r.id),
+            producedBy: objectProducer(r.cause, r.action_cast, r.owner, r.origin),
+            runtimeSource: runtimeSource(r.source),
+            sourceId: host(r.actor),
+            targetId: host(r.id),
             data: {
-              abilityEntityId: meta.summons[k].id,
-              castId: meta.casts[c].id,
-              ...(g ? { childSkillId: meta.skills[g].id } : {}),
-              remainingDurationSeconds: h,
+              abilityEntityId: meta.summons[r.definition].id,
+              ...entityCast(r.cast),
+              childSkillId: r.skill ? meta.skills[r.skill].id : null,
+              remainingDurationSeconds: r.life < 0 ? null : r.life,
+            },
+          });
+          break;
+        case 'ObjectCooldown':
+          command(
+            [
+              'SkillCooldownReady',
+              'SkillCooldownReserved',
+              'SkillCooldownUnavailableAtStart',
+              'SkillCooldownRefunded',
+            ][r.phase],
+            r.owner,
+            0,
+            r.skill,
+            r.phase === 1 || r.phase === 2 ? { remainingFrames: r.remaining } : {},
+          );
+          break;
+        case 'Pickup':
+          add({
+            event: ['PickupClosed', 'PickupOpened', 'PickupEntered'][r.phase],
+            sourceId: host(r.phase === 2 ? r.visitor : r.source),
+            targetId: host(r.owner),
+            data: {
+              ...(r.phase === 2 ? { owner: host(r.source) } : {}),
+              group: meta.strings[r.group],
+            },
+          });
+          break;
+        case 'MarkerCreated':
+        case 'MarkerFinished':
+          add({
+            event: name === 'MarkerFinished' ? 'TimedMarkerFinished' : 'TimedMarkerCreated',
+            sourceId: host(r.owner),
+            targetId: host(r.owner) + ':timed-marker:' + r.instance,
+            data: {
+              markerId: meta.strings[r.key],
+              ...(name === 'MarkerFinished'
+                ? { reason: ['', 'expired', 'removed', 'ownerFinished'][r.reason] }
+                : { createdAt: r.start, expiresAt: r.expires }),
             },
           });
           break;
         case 'Child':
           add({
             event: 'AbilityEntityChildSkillRequested',
-            sourceId: host(b),
-            targetId: host(a),
-            data: { abilityEntityId: meta.summons[c].id, childSkillId: meta.skills[d].id },
+            sourceId: host(r.source),
+            targetId: host(r.owner),
+            data: {
+              abilityEntityId: meta.summons[r.definition].id,
+              childSkillId: meta.skills[r.skill].id,
+            },
           });
           break;
         case 'Dispose':
           add({
             event: 'AbilityEntityFinished',
-            sourceId: host(b),
-            targetId: host(a),
-            data: { abilityEntityId: meta.summons[c].id, reason: enums.Reason[d - 1] },
+            sourceId: host(r.actor),
+            targetId: host(r.id),
+            data: {
+              abilityEntityId: meta.summons[r.definition].id,
+              reason: enums.Reason[r.reason - 1],
+            },
           });
           break;
         case 'GlobalBuff':
           add({
             event: 'GlobalBuffCreated',
-            subject: { kind: 'globalBuff', instanceId: a },
-            producedBy: producer(k, d, c, meta.origins[g].action),
-            sourceId: host(c),
-            data: { buffId: meta.strings[b], sourceActionId: meta.origins[g].action },
+            subject: { kind: 'globalBuff', instanceId: r.id },
+            producedBy: producer(r.cause, r.cast, r.actor, meta.origins[r.origin].action),
+            sourceId: host(r.source),
+            data: { buffId: meta.strings[r.key], sourceActionId: meta.origins[r.origin].action },
           });
           break;
         case 'Buff': {
-          const { role, damageInfo, def: definition } = meta.buffs[d],
-            ownerId = host(b),
-            sourceId = host(k);
+          const { catalogInfliction, damageInfo, def: definition } = meta.buffs[r.definition],
+            ownerId = host(r.owner),
+            sourceId = host(r.source),
+            actionOwner = r.action_owner,
+            actionCast = r.action_cast;
           const sourceActionId =
-            meta.strings[r[8]] === 'knockDown'
-              ? sourceId
-              : h
-                ? (k > N ? sourceId + ':' : '') + meta.origins[h].action
-                : role === 'elementalAttachment' || role === 'compoundStatus'
-                  ? definition.id
-                  : role === 'elementalBurst'
-                    ? root(g).id
-                    : meta.casts[g]?.id;
+            meta.origins[r.origin]?.kind === 'dash'
+              ? 'center:dash'
+              : meta.strings[r.physical] === 'knockDown'
+                ? sourceId
+                : r.origin
+                  ? (meta.origins[r.origin].kind === 'passive' &&
+                    actionOwner > N &&
+                    actionOwner < BATTLE
+                      ? host(actionOwner) + ':'
+                      : '') + meta.origins[r.origin].action
+                  : r.from_infliction && catalogInfliction
+                    ? definition.id
+                    : r.from_infliction
+                      ? (sourceSkill(r.cast, r.origin, r.skill) ?? definition.id)
+                      : (placement(actionCast) ??
+                        (actionOwner > 0 && actionOwner <= N
+                          ? meta.skills[r.skill]?.id
+                          : undefined) ??
+                        castId(actionCast) ??
+                        (actionCast ? sourceSkill(actionCast, r.origin, r.skill) : undefined) ??
+                        (r.cause?.kind === 'buff'
+                          ? buffs.get(r.cause.id)?.sourceActionId
+                          : undefined) ??
+                        meta.skills[r.skill]?.id ??
+                        definition.id);
           const buff = {
-            environment: meta.origins[h]?.kind === 'environment',
-            role,
+            environment: meta.origins[r.origin]?.kind === 'environment',
+            catalogInfliction,
             damageInfo,
             definition,
             sourceId,
             sourceActionId,
-            instanceId: c,
-            reference: { ownerId, instanceId: c },
-            owner: { ownerId },
-            skillCastInfo: info(g),
-            entity: b > N,
+            instanceId: r.serial,
+            reference: { ownerId, instanceId: r.serial },
           };
-          buffs.set(a, buff);
-          hook.hooks.onBuffCreated(
-            buff,
-            buff.environment
-              ? undefined
-              : r[9]
-                ? { kind: 'globalBuff', instanceId: r[9] }
-                : producer(i, g, k, h ? sourceActionId : undefined),
-          );
+          buffs.set(r.id, buff);
+          buffReceipts.created(buff, castId(r.cast), buffProducer(r, buff));
           break;
         }
         case 'Enable': {
-          const buff = buffs.get(a);
-          if (!buff.entity) hook.hooks.onBuffEnabledChanged({ ...buff, isEnabled: !!b });
+          const buff = buffs.get(r.id);
+          buffReceipts.enabledChanged(buff, r.enabled);
           break;
         }
-        case 'Changed': {
-          const buff = buffs.get(a);
-          const attributeModifiers = changes.flatMap(m => Array(b).fill(m));
-          const instance = {
-            ...buff,
-            attributeModifiers,
-            damageModifiers: damageEffects,
-            enhanceCount: b,
-            runtimeState: { ...buff.runtimeState },
-          };
-          hook.hooks.onBuffAttributeModifiersRefreshed(
-            instance,
-            buff.attributeModifiers ?? attributeModifiers,
-          );
-          buffs.set(a, instance);
-          changes = [];
-          damageEffects = [];
+        case 'Changed':
+          buffEffects(r.id, r.layers, true);
           break;
-        }
         case 'Consumed': {
-          const buff = buffs.get(a);
+          const buff = buffs.get(r.buff);
           add({
-            event: 'BuffConsumed',
-            sourceId: host(b),
-            targetId: buff.owner.ownerId,
+            event: r.absorbed ? 'BuffAbsorbed' : 'BuffConsumed',
+            sourceId: host(r.source),
+            targetId: buff?.reference.ownerId ?? host(r.target),
             data: {
-              buffId: buff.definition.id,
-              instanceId: buff.instanceId,
-              layers: d,
-              ...(c ? { castId: meta.casts[c].id } : {}),
+              buffId: buff?.definition.id ?? meta.buffs[r.definition].id,
+              ...(buff ? { instanceId: buff.instanceId } : {}),
+              layers: r.layers,
+              ...(r.cast ? { castId: meta.casts[r.cast].id } : {}),
             },
           });
           break;
         }
-        case 'PriorEffect': {
-          const buff = buffs.get(a),
-            mod = buff.definition.attributeModifiers[b];
-          const previous = (buff.attributeModifiers ??= []);
-          previous.push({ attribute: mod.attribute, values: attributeModifierValues(mod.slot, c) });
-          break;
-        }
+        case 'PriorEffect':
         case 'Effect': {
-          const mod = buffs.get(a).definition.attributeModifiers[b];
-          changes.push({ attribute: mod.attribute, values: attributeModifierValues(mod.slot, c) });
+          const { slot } = buffs.get(r.id).definition.attributeModifiers[r.index];
+          const change = { attribute: meta.strings[r.attribute], slot, value: r.value };
+          if (name === 'Effect') changes.push(change);
+          else {
+            if (!priorEffects.has(r.id)) priorEffects.set(r.id, []);
+            priorEffects.get(r.id).push(change);
+          }
           break;
         }
         case 'DamageEffect': {
-          const buff = buffs.get(a),
-            m = buff.definition.damageModifiers[b];
-          if (!c)
-            damageEffects.push({
-              condition: k ? buff.damageInfo[b] : { ...buff.damageInfo[b], damageTypes: [] },
-              runtimeState: { definition: { ...m, processors: [] } },
-            });
-          damageEffects[b].runtimeState.definition.processors.push({
-            ...m.processors[c],
-            addition: d,
-          });
+          if (!r.visible) break;
+          const buff = buffs.get(r.id);
+          const { processors, enabledSide } = buff.definition.damageModifiers[r.modifier];
+          damageEffects.push(
+            ...projectBuffDamageEffect(
+              buff.damageInfo[r.modifier],
+              enabledSide,
+              processors[r.processor],
+              r.value,
+            ),
+          );
           break;
         }
         case 'Apply': {
-          const buff = buffs.get(a);
-          const count = r[11];
-          const instance = {
-            ...buff,
-            blackboard: { getNumber: key => (key === 'count' ? count : undefined) },
-            remainingDuration: d ? 1 : null,
-            enhanceCount: b,
-            isEnabled: !!c,
-            attributeModifiers: changes.flatMap(m => Array(b).fill(m)),
-            damageModifiers: damageEffects,
-            runtimeState: { ...buff.runtimeState },
-          };
-          buffs.set(a, instance);
-          hook.applied(
+          const buff = buffs.get(r.id);
+          const { attributes, damage } = buffEffects(r.id, r.layers, false);
+          buffReceipts.applied(
+            buff,
             {
-              sourceId: host(k),
-              physicalInflictionType: r[8] ? meta.strings[r[8]] : undefined,
-              skillCastInfo: info(g),
-              iconDurationSourceTargetId: i ? host(i) : undefined,
+              layers: r.layers,
+              enabled: r.enabled,
+              hasFiniteLifetime: r.finite,
+              displayCount: r.display,
+              sourceId: host(r.source),
+              physicalInflictionType: r.physical ? meta.strings[r.physical] : undefined,
+              castId: castId(r.cast),
+              iconDurationSourceTargetId: r.marker
+                ? `${host(r.icon)}:timed-marker:${r.marker}`
+                : r.icon
+                  ? host(r.icon)
+                  : undefined,
               producedBy:
-                buff.environment ||
-                buff.role === 'elementalAttachment' ||
-                buff.role === 'compoundStatus'
-                  ? undefined
-                  : r[9]
-                    ? { kind: 'globalBuff', instanceId: r[9] }
-                    : producer(h, g, k, r[10] ? meta.origins[r[10]].action : undefined),
+                r.from_infliction && buff.catalogInfliction ? undefined : buffProducer(r, buff),
             },
-            instance,
+            attributes,
+            damage,
           );
-          changes = [];
-          damageEffects = [];
           break;
         }
         case 'Attempt':
-          hook.enhanceAttempted({ ...buffs.get(a), enhanceCount: b }, c, info(d));
+          buffReceipts.enhanceAttempted(buffs.get(r.id), r.layers, r.increment, castId(r.cast));
           break;
         case 'Layer':
-          hook.hooks.onBuffStackChanged(
-            { ...buffs.get(a), enhanceCount: b },
-            g ?? b - 1,
-            g ? undefined : host(c),
-            info(d),
-            g ? undefined : producer(k, d),
+          buffReceipts.stackChanged(
+            buffs.get(r.id),
+            r.layers,
+            r.previous,
+            r.previous > r.layers ? undefined : host(r.source),
+            castId(r.cast),
+            buffProducer(r, buffs.get(r.id)),
           );
           break;
         case 'Remove':
-          hook.removed(
-            { ...buffs.get(a), enhanceCount: b },
-            enums.Reason[c - 1],
-            d ? 'BuffReleased' : 'BuffFinished',
+          buffReceipts.removed(
+            buffs.get(r.id),
+            r.layers,
+            enums.Reason[r.reason - 1],
+            r.released ? 'BuffReleased' : 'BuffFinished',
           );
           break;
         case 'Converted': {
-          const old = buffs.get(k),
-            applied = buffs.get(g);
+          const old = buffs.get(r.consumed),
+            applied = buffs.get(r.granted),
+            cast = effectCastId(meta, r.cast, r.origin);
           add({
             event: 'ElementalAttachmentConverted',
-            sourceId: host(a),
-            targetId: host(c),
-            producedBy: producer(i, b, a),
+            sourceId: host(r.source),
+            targetId: host(r.target),
+            producedBy: objectProducer(r.cause, r.cast, r.owner, r.origin),
             data: {
               consumedBuffId: old.definition.id,
               consumedInstanceId: old.instanceId,
               outputBuffId: applied.definition.id,
               outputInstanceId: applied.instanceId,
-              incomingElement: meta.strings[d],
-              consumedLayers: h,
-              ...(b ? { castId: meta.casts[b].id } : {}),
+              incomingElement: meta.strings[r.element],
+              consumedLayers: r.layers,
+              ...(cast === undefined ? {} : { castId: cast }),
             },
           });
           break;
         }
         case 'Inflict': {
-          const compound = g !== 0 && g !== d;
+          const compound = r.previous !== 0 && r.previous !== r.element;
+          const cast = effectCastId(meta, r.cast, r.origin);
           add({
             event: 'ElementalInflictionApplied',
-            sourceId: host(a),
-            targetId: host(c),
+            sourceId: host(r.source),
+            targetId: host(r.target),
             data: {
-              ...castKeys(b),
-              requestedElement: meta.strings[d],
-              isExtra: !!k,
-              previousElement: meta.strings[g],
-              previousLayers: h,
-              currentElement: meta.strings[i],
-              currentLayers: r[8],
-              outcomeKind: compound ? 'compoundStatus' : g ? 'burst' : 'attachmentOnly',
-              ...(compound ? { consumedElement: meta.strings[g], consumedLayers: h } : {}),
+              skillId: sourceSkill(r.cast, r.origin, r.skill),
+              ...(cast === undefined ? {} : { castId: cast }),
+              requestedElement: meta.strings[r.element],
+              isExtra: r.extra,
+              previousElement: meta.strings[r.previous],
+              previousLayers: r.layers,
+              currentElement: meta.strings[r.current],
+              currentLayers: r.count,
+              outcomeKind: compound ? 'compoundStatus' : r.previous ? 'burst' : 'attachmentOnly',
+              ...(compound
+                ? { consumedElement: meta.strings[r.previous], consumedLayers: r.layers }
+                : {}),
               operationKinds: compound
                 ? 'consumeAttachment,createCompoundStatus'
-                : g
+                : r.previous
                   ? 'triggerBurst,addAttachment'
                   : 'addAttachment',
             },
@@ -571,154 +759,115 @@ export function receiptStream(plan, prefix) {
           break;
         }
         case 'BuffHit': {
-          const buff = buffs.get(b);
+          const buff = buffs.get(r.cause.id);
           add({
             event: 'BuffDamageApplied',
-            sourceId: host(a),
-            targetId: buff.owner.ownerId,
+            sourceId: host(r.source),
+            targetId: buff.reference.ownerId,
             data: {
               buffId: buff.definition.id,
-              buffOwnerId: buff.owner.ownerId,
+              buffOwnerId: buff.reference.ownerId,
               buffInstanceId: buff.instanceId,
               sourceActionId: buff.sourceActionId,
-              damageType: meta.hits[c].base.damageType,
-              attackScale: d,
-              value: k,
-              actualDamage: g,
-              remainingHealth: h,
+              damageType: meta.hits[r.hit].type,
+              attackScale: r.multiplier,
+              value: r.value,
+              actualDamage: r.actual,
+              remainingHealth: r.remaining,
             },
           });
           break;
         }
         case 'Clock': {
-          const def = meta.curves[h];
+          const def = meta.curves[r.curve];
+          const action = sourceSkill(r.action_cast, r.origin, r.skill);
+          const castId = meta.casts[r.cast]?.id;
+          const cause =
+            r.phase === 1 || r.phase === 2
+              ? objectProducer(r.cause, r.cast, r.owner, r.origin)
+              : undefined;
           add({
             event:
-              a === 2
+              r.phase === 2
                 ? 'TimeDilationRejected'
-                : a === 1
+                : r.phase === 1
                   ? 'TimeDilationStarted'
                   : 'TimeDilationEnded',
-            sourceId: host(d),
-            ...(a === 1 || a === 2 ? { producedBy: producer(g, k) } : {}),
-            ...(def.global ? {} : { targetId: host(c) }),
+            sourceId: host(r.actor),
+            ...(cause === undefined ? {} : { producedBy: cause }),
+            ...(def.global ? {} : { targetId: host(r.target) }),
             data: {
-              instanceId: b,
+              instanceId: r.id,
               kind: def.global ? 'global' : 'entity',
-              durationSeconds: r[8],
+              durationSeconds: r.duration,
               slot: def.slot,
               priority: def.priority,
-              currentScale: i,
+              currentScale: r.scale,
               ...(def.key ? { curveKey: def.key } : {}),
-              sourceActionId: root(k).id,
-              sourceCastId: meta.casts[k].id,
-              ...(a === 0 || a >= 3
-                ? { reason: a === 3 ? 'replaced' : a === 4 ? 'stopped' : 'natural' }
+              ...(action === undefined ? {} : { sourceActionId: action }),
+              ...(castId === undefined ? {} : { sourceCastId: castId }),
+              ...(r.phase === 0 || r.phase >= 3
+                ? { reason: r.phase === 3 ? 'replaced' : r.phase === 4 ? 'stopped' : 'natural' }
                 : {}),
             },
           });
           break;
         }
-        case 'Adjustment': {
-          const buff = buffs.get(a);
-          mods.push({
-            kind: 'damageScale',
-            buff: buff.reference,
-            buffId: buff.definition.id,
-            sourceId: buff.sourceId,
-            sourceActionId: buff.sourceActionId,
-            side: enums.Side[b - 1],
-            zone: enums.Zone[c - 1],
-            addition: d,
-            ...(k ? { consumedStacks: 1 } : {}),
-          });
-          break;
-        }
-        case 'Panel':
-          panel = {
-            attack: a,
-            'attackDetailSlot:baseAddition': b,
-            'attackDetailSlot:baseMultiplier': c,
-            'attackDetailSlot:baseFinalAddition': d,
-            'attackDetailSlot:addition': k,
-            attackDetailArmedBase: g,
-            attackDetailActualBase: h,
-            attackDetailAttackPercent: c,
-            attackDetailFlatAttack: d + k,
-            attackDetailStrengthCoefficient: i,
-            attackDetailAgilityCoefficient: r[8],
-            attackDetailIntellectCoefficient: r[9],
-            attackDetailWillCoefficient: r[10],
-            attackDetailStrength: r[11],
-            attackDetailAgility: r[12],
-            attackDetailIntellect: r[13],
-            attackDetailWill: r[14],
-          };
-          break;
-        case 'ScaleSources':
-          mods.push(...meta.hits[a].scaleSources[b - 1]);
-          break;
-        case 'Modifier': {
-          const buff = buffs.get(a),
-            mod = buff.definition.attributeModifiers[b];
-          mods.push({
-            kind: 'attribute',
-            buff: buff.reference,
-            buffId: buff.definition.id,
-            sourceId: buff.sourceId,
-            sourceActionId: buff.sourceActionId,
-            side: enums.Side[d - 1],
-            attribute: mod.attribute,
-            slot: mod.slot,
-            value: c,
-            ...(k ? { zone: enums.Zone[k - 1] } : {}),
-          });
-          break;
-        }
         case 'BeginHit':
-          pendingHits.push([mods, panel]);
-          mods = [];
-          panel = null;
+          pendingHits.push(beginHit(view, r));
+          break;
+        case 'Modifier':
+        case 'Adjustment':
+        case 'Multiply':
+        case 'DamageZones':
+        case 'DamageFormula':
+        case 'Panel':
+          damageDetail(view, pendingHits.at(-1), name, r);
           break;
         case 'InitialValue': {
-          const skill = meta.skills[a],
-            key = meta.strings[b],
-            v = skill.initial?.[key];
-          calculations.push(
-            v == null
-              ? undefined
-              : {
-                  operation: 'assign',
-                  left: 0,
-                  right: v,
-                  result: v,
-                  sourceKind: 'skillBlackboard',
-                  sourceSkillId: skill.id,
-                  sourceSkillLevel: skill.level,
-                  sourceKey: key,
-                },
-          );
+          const skill = meta.skills[r.skill],
+            key = meta.strings[r.key];
+          calculations.push({
+            operation: 'assign',
+            left: 0,
+            right: r.value,
+            result: r.value,
+            sourceKind: 'skillBlackboard',
+            sourceSkillId: skill.id,
+            ...(skill.level === undefined ? {} : { sourceSkillLevel: skill.level }),
+            sourceKey: key,
+          });
           break;
         }
+        case 'BuffCountValue':
+          calculations.push({
+            operation: 'assign',
+            left: 0,
+            right: r.count,
+            result: r.count,
+            sourceKind: r.by_tag ? 'buffTagStackCount' : 'buffIdStackCount',
+            rightKey: meta.strings[r.key],
+          });
+          break;
         case 'TableValue':
           calculations.push({
             operation: 'multiply',
-            left: b,
-            right: c,
-            result: b * c,
+            left: r.scale,
+            right: r.arts,
+            result: r.result,
             sourceKind: 'skillSetting',
-            sourceColumn: a,
+            sourceColumn: r.column,
           });
           break;
         case 'Computed': {
-          const { operation, leftKey, rightKey } = meta.instructions[a];
-          const rightCalculation = g ? calculations.pop() : undefined,
-            leftCalculation = k ? calculations.pop() : undefined;
+          const { operation, leftKey, rightKey } = meta.instructions[r.pc];
+          const rightCalculation = r.has_right ? calculations.pop() : undefined,
+            leftCalculation = r.has_left ? calculations.pop() : undefined;
           calculations.push({
             operation,
-            left: b,
-            right: c,
-            result: d,
+            left: r.left,
+            right: r.right,
+            result: r.result,
             ...(leftKey ? { leftKey } : {}),
             ...(rightKey ? { rightKey } : {}),
             ...(leftCalculation ? { leftCalculation } : {}),
@@ -728,65 +877,126 @@ export function receiptStream(plan, prefix) {
         }
         case 'Strike':
           if (calculations.length > 1) throw Error('Malformed damage calculation');
-          add(damageReceipt(view, r, mods, panel, calculations.pop()));
-          [mods, panel] = pendingHits.pop();
+          add(damageReceipt(pendingHits.pop(), r, calculations.pop()));
+          break;
+        case 'SpellBurst':
+          add({
+            event: 'SpellBurstApplied',
+            sourceId: host(r.source),
+            targetId: host(r.target),
+            data: {
+              burstType: burstTypes[r.element],
+              skillScale: r.scale,
+              enhanceFactor: r.factor,
+              value: r.value,
+              actualDamage: r.actual,
+              remainingHealth: r.remaining,
+            },
+          });
           break;
         case 'KnockDown':
           add({
-            event: d ? 'PhysicalInflictionApplied' : 'PhysicalNoGuardApplied',
-            sourceId: host(a),
-            targetId: host(b),
-            data: { type: meta.strings[c] },
+            event: r.active ? 'PhysicalInflictionApplied' : 'PhysicalNoGuardApplied',
+            sourceId: host(r.source),
+            targetId: host(r.target),
+            data: { type: meta.strings[r.kind] },
+          });
+          break;
+        case 'ShieldUi':
+          add({
+            event: 'CountShieldUiChanged',
+            targetId: host(r.owner),
+            data: { maximum: r.maximum, current: r.current },
+          });
+          break;
+        case 'Heal': {
+          const { attribute, tags } = meta.instructions[r.pc];
+          add({
+            event: 'HealingApplied',
+            sourceId: host(r.source),
+            targetId: host(r.target),
+            data: {
+              attribute,
+              attributeValue: r.attribute,
+              multiplier: r.multiplier,
+              addition: r.addition,
+              tags: JSON.stringify(tags),
+              requestedHealing: r.requested,
+              actualHealing: r.actual,
+              overhealing: r.excess,
+              previousHealth: r.before,
+              currentHealth: r.remaining,
+            },
+          });
+          break;
+        }
+        case 'MaxHealth':
+          add({
+            event: 'MaxHealthChanged',
+            sourceId: host(r.owner),
+            targetId: host(r.owner),
+            data: {
+              previousHealth: r.previous,
+              previousMaxHealth: r.before,
+              currentHealth: r.current,
+              maxHealth: r.maximum,
+            },
+          });
+          break;
+        case 'MaxPoise':
+          add({
+            event: 'MaxPoiseChanged',
+            targetId: host(r.owner),
+            data: {
+              previousPoise: r.previous,
+              previousMaxPoise: r.before,
+              currentPoise: r.current,
+              maxPoise: r.maximum,
+            },
           });
           break;
         case 'Knot':
           add({
             event: 'PoiseKnotBroken',
-            sourceId: host(a),
-            targetId: meta.enemy,
-            data: { previousKnotCount: b, currentKnotCount: c },
+            sourceId: host(r.source),
+            targetId: host(r.target),
+            data: { previousKnotCount: r.previous, currentKnotCount: r.current },
           });
           break;
         case 'Recovered':
           add({
             event: 'PoiseRecovered',
-            targetId: meta.enemy,
-            data: { poise: a, hasPoiseBrokenTag: false },
+            targetId: host(r.target),
+            data: { poise: r.poise, hasPoiseBrokenTag: r.broken },
           });
           break;
         case 'Poise':
           add({
             event: 'PoiseApplied',
-            sourceId: host(a),
-            targetId: meta.enemy,
+            sourceId: host(r.source),
+            targetId: host(r.target),
             data: {
-              calculationValue: b,
-              calculatedDamage: k,
-              requestedDelta: -k,
-              actualDelta: d - c,
-              previousPoise: c,
-              currentPoise: d,
+              calculationValue: r.base,
+              calculatedDamage: r.amount,
+              requestedDelta: r.change,
+              actualDelta: r.delta,
+              previousPoise: r.previous,
+              currentPoise: r.current,
               cancelled: false,
               cancelledByImmunity: false,
               poiseImmune: false,
-              ignorePoiseImmune: false,
-              brokePoise: !!g,
-              inPoiseRecovery: !!h,
-              hasPoiseBrokenTag: !!h,
+              ignorePoiseImmune: r.ignore_immune,
+              brokePoise: r.broke,
+              inPoiseRecovery: r.recovering,
+              hasPoiseBrokenTag: r.broken,
             },
           });
           break;
         default:
-          throw Error('Missing projection for ' + name);
+          if (!skillReceipts(name, r)) throw Error('Missing projection for ' + name);
       }
     }
-    if (
-      changes.length ||
-      mods.length ||
-      damageEffects.length ||
-      calculations.length ||
-      pendingHits.length
-    )
+    if (changes.length || damageEffects.length || calculations.length || pendingHits.length)
       throw Error('Incomplete receipt group');
   }
   return {
@@ -795,7 +1005,11 @@ export function receiptStream(plan, prefix) {
       return collector.history.length;
     },
     history: () => collector.history.snapshot(),
-    save: () => ({ history: collector.history.snapshot(), buffs: new Map(buffs) }),
+    save: () => ({
+      history: collector.history.snapshot(),
+      buffs: new Map(buffs),
+      casts: meta.casts.slice(),
+    }),
   };
 }
 export function expand(plan, trace, prefix) {
@@ -810,35 +1024,53 @@ export function publish(plan, state, raw, prefix) {
 }
 export function project(plan, state, { history }) {
   const c = plan.compiled,
-    base = c.resources,
-    enemy = c.enemyPrograms.get(plan.meta.enemy),
-    maxPoise = enemy.stagger.maximum;
-  // 运行时可能跨过暂停期限，保留真实余数。初始配置的非负校验只适用于构筑输入。
-  const initial = new CombatResources(base).snapshot();
-  const finalResources = {
-    ...initial,
+    base = c.resources;
+  const finalResources = projectCombatResources({
+    ...base,
     sp: state.sp,
-    returnedSp: state.returned,
-    spRecovery: { ...initial.spRecovery, pauseRemaining: state.pause },
-    squad: initial.squad.map((q, i) => ({ ...q, ultimateEnergy: state.energy[i] })),
-  };
-  const vitals = Object.freeze({
-    initialHealth: enemy.health,
-    maxHealth: enemy.health,
-    initialPoise: maxPoise,
-    maxPoise,
-    finalPoise: state.poise,
+    returnedSp: state.returned_sp,
+    spRecovery: { ...base.spRecovery, pauseRemaining: state.recovery_pause },
+    dashEnergy: { ...base.dashEnergy, spent: state.dash_spent, inOverdraft: state.dash_overdraft },
+    squad: base.squad.map((member, i) => ({
+      ...member,
+      ultimateEnergy: state.members[i].energy,
+      maxUltimateEnergy: state.members[i].max_energy,
+      allowedUltimateEnergyRecoveryTags:
+        state.members[i].allowed_energy === null
+          ? null
+          : state.members[i].allowed_energy.map(k => plan.meta.strings[k]),
+    })),
   });
+  const vitals = Object.fromEntries(
+    plan.meta.enemies.map((id, index) => {
+      const enemy = c.enemyPrograms.get(id);
+      const {
+        max_health: maxHealth,
+        poise: finalPoise,
+        max_poise: maxPoise,
+      } = state.enemies[index];
+      return [
+        id,
+        Object.freeze({
+          initialHealth: enemy.health,
+          maxHealth,
+          initialPoise: enemy.stagger.maximum,
+          maxPoise,
+          finalPoise,
+        }),
+      ];
+    }),
+  );
   const result = collectScenarioResult(
     {
       history,
       frame: state.frame,
       finalResources,
-      finalEnemyHealth: state.hp,
-      enemyVitalsById: Object.freeze({ [plan.meta.enemy]: vitals }),
-      maxHealth: enemy.health,
-      maxPoise,
-      finalPoise: state.poise,
+      finalEnemyHealth: state.enemies[0].health,
+      enemyVitalsById: Object.freeze(vitals),
+      maxHealth: state.enemies[0].max_health,
+      maxPoise: state.enemies[0].max_poise,
+      finalPoise: state.enemies[0].poise,
     },
     c,
   );

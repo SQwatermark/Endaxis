@@ -1,174 +1,280 @@
-import { deriveHitId } from '../compiled/reference.mjs';
+import { deriveHitId } from '../compiled/projection.mjs';
 import { enums } from './schema.mjs';
 
-function sameScale(a, b) {
-  return Math.abs(a - b) <= 1e-5 * Math.max(1, Math.abs(b));
+const slots = [
+  'baseAddition',
+  'baseMultiplier',
+  'baseFinalAddition',
+  'baseFinalMultiplier',
+  'addition',
+  'multiplier',
+  'finalAddition',
+  'finalMultiplier',
+];
+const labels = ['Strength', 'Agility', 'Intellect', 'Will'];
+export const burstTypes = [undefined, 'Fire', 'Pulse', 'Cryst', 'Natural'];
+
+// 初始化、天赋和常驻动作按操作程序绑定施放编号。装备事件只绑定动作编号。
+export function effectCastId(meta, cast, origin) {
+  if (cast) return meta.casts[cast]?.id;
+  const action = meta.origins[origin];
+  return action?.kind === 'equipment' ? undefined : action?.action;
 }
-function baseCalculation(calculation, scale) {
-  if (!calculation) return;
-  const pending = [calculation];
-  while (pending.length) {
-    const entry = pending.pop();
-    if (entry.sourceKind === 'skillSetting' && sameScale(entry.left, scale))
-      return {
-        operation: 'multiply',
-        left: scale,
-        right: 1,
-        result: scale,
-        sourceKind: 'skillSetting',
-        sourceColumn: entry.sourceColumn,
-      };
-    if (entry.rightCalculation) pending.push(entry.rightCalculation);
-    if (entry.leftCalculation) pending.push(entry.leftCalculation);
+
+export function beginHit(view, r) {
+  const { meta, host, producer, buffs, collector } = view;
+  const {
+    source,
+    target,
+    id,
+    owner,
+    origin,
+    cast,
+    cause,
+    part,
+    forced,
+    eligible,
+    breaks,
+    stagger,
+    burst,
+    physical,
+    category,
+    execution,
+  } = r;
+  const spellBurstType = burstTypes[burst];
+  const reaction = burst ? 'spellBurst' : physical ? 'physicalInfliction' : undefined;
+  const site = meta.hits[id],
+    buff = cause?.kind === 'buff' ? buffs.get(cause.id) : undefined;
+  const action = meta.origins[origin],
+    originId = action?.action;
+  const skillType = enums.Category[category - 1];
+  const equipment = action?.kind === 'equipment';
+  const castId = effectCastId(meta, cast, site.catalog || site.aggregate ? 0 : origin);
+  const sourceId = host(source),
+    targetId = host(target);
+  const producedBy =
+    cause || originId !== undefined || cast ? producer(cause, cast, owner, originId) : undefined;
+  const hitIdentity = collector.nextHitIdentity(producedBy, sourceId, targetId);
+  const stepKey = site.key;
+  const hitId =
+    site.hitId ??
+    (castId === undefined || stepKey === undefined ? undefined : deriveHitId(castId, stepKey));
+  const sourceActionId = site.aggregate
+    ? castId
+    : site.catalog
+      ? buff?.sourceActionId
+      : equipment
+        ? originId
+        : undefined;
+  const executionActionId = execution
+    ? cause?.kind === 'abilityEntity'
+      ? meta.skills[execution]?.id
+      : (meta.casts[cast]?.id ?? meta.skills[execution]?.id)
+    : sourceActionId;
+  const data = {
+    damageType: site.type,
+    ...(part ? { transferredSourceId: host(part) } : {}),
+    ...(buff && {
+      buffId: buff.definition.id,
+      buffOwnerId: buff.reference.ownerId,
+      buffInstanceId: buff.instanceId,
+    }),
+    ...(sourceActionId === undefined ? {} : { sourceActionId }),
+    ...(skillType && skillType !== 'auxiliary' && site.type !== 'lifeDrain' ? { skillType } : {}),
+    ...(hitIdentity === undefined
+      ? {}
+      : {
+          hitIdentity,
+          hitCriticalOverride: forced === -1 ? null : !!forced,
+          ...(eligible ? { canBreakWeakness: true, breaksWeakness: !!breaks } : {}),
+          ...(breaks ? { weaknessBreakStagger: stagger } : {}),
+        }),
+    ...(spellBurstType === undefined ? {} : { spellBurstType }),
+    ...(stepKey === undefined ? {} : { stepKey }),
+    ...(castId === undefined ? {} : { castId }),
+    ...(hitId === undefined ? {} : { hitId }),
+  };
+  return {
+    source,
+    site,
+    data,
+    reaction,
+    mods: [],
+    direct: {
+      sourceId: host(owner),
+      sourceActionId: executionActionId,
+      ...(buff ? { buffId: buff.definition.id, buff: buff.reference } : {}),
+    },
+    entry: {
+      event: 'DamageApplied',
+      sourceId,
+      targetId,
+      ...(producedBy === undefined ? {} : { producedBy }),
+      ...(site.tags.length ? { damageTags: site.tags } : {}),
+    },
+  };
+}
+
+function buffSource(buff) {
+  return {
+    sourceId: buff.sourceId,
+    sourceActionId: buff.sourceActionId,
+    buff: buff.reference,
+    buffId: buff.definition.id,
+  };
+}
+
+export function damageDetail(view, hit, name, r) {
+  const { meta, buffs, operators } = view;
+  const { site, mods, data, source, direct } = hit;
+
+  switch (name) {
+    case 'Adjustment':
+      mods.push({
+        kind: 'damageScale',
+        ...(r.buff ? buffSource(buffs.get(r.buff)) : direct),
+        side: enums.Side[r.side - 1],
+        zone: enums.Zone[r.zone - 1],
+        addition: r.addition,
+        ...(r.consumed ? { consumedStacks: 1 } : {}),
+      });
+      break;
+    case 'Multiply':
+      mods.push({
+        kind: 'multiplyValue',
+        ...buffSource(buffs.get(r.buff)),
+        side: enums.Side[r.side - 1],
+        multiplier: r.value,
+      });
+      break;
+    case 'Modifier': {
+      const zone = r.zone ? { zone: enums.Zone[r.zone - 1] } : {};
+      if (!r.origin) {
+        mods.push({ ...meta.damageSources[source][r.id - 1], ...zone });
+        break;
+      }
+      const origin =
+        r.origin === 1
+          ? { sourceId: hit.entry.sourceId, sourceActionId: meta.skills[r.id]?.id }
+          : r.origin === 2
+            ? buffSource(buffs.get(r.id))
+            : direct;
+      mods.push({
+        kind: 'attribute',
+        ...origin,
+        side: enums.Side[r.side - 1],
+        attribute: meta.strings[r.attribute],
+        slot: slots[r.slot],
+        value: r.value,
+        ...zone,
+      });
+      break;
+    }
+    case 'Panel': {
+      data.attack = r.attack;
+      const panel = operators[source - 1].panel;
+      if (!panel.attackDetail) break;
+      Object.assign(data, {
+        attackDetailRawBase: r.raw,
+        attackDetailArmedBase: r.armed,
+        attackDetailActualBase: r.actual_base,
+        ...(r.has_minimum ? { attackDetailMinimum: r.minimum } : {}),
+        ...(r.has_maximum ? { attackDetailMaximum: r.maximum } : {}),
+        attackDetailOperatorBase: panel.attackDetail.operatorBaseAttack,
+        attackDetailWeaponBase: panel.attackDetail.weaponBaseAttack,
+        attackDetailMainAttribute: panel.mainAttribute,
+        attackDetailSecondaryAttribute: panel.secondaryAttribute,
+        attackDetailAttackPercent: r.slots[1],
+        attackDetailFlatAttack: r.slots[2],
+      });
+      slots.forEach((key, i) => {
+        data['attackDetailSlot:' + key] = r.slots[i];
+      });
+      labels.forEach((key, i) => {
+        data['attackDetail' + key] = r.attributes[i];
+        data['attackDetail' + key + 'Coefficient'] = r.coefficients[i];
+      });
+      break;
+    }
+    case 'DamageZones':
+      enums.Zone.forEach((key, i) => {
+        const field = 'damageScale:' + key;
+        data[field] = r.combined[i];
+        data[field + ':attacker'] = r.attacker[i];
+        data[field + ':defender'] = r.defender[i];
+      });
+      break;
+    case 'DamageFormula':
+      Object.assign(data, {
+        baseDamage: r.base,
+        finalAttackValue: r.final_attack,
+        calculationMultiplier: r.calculation,
+        directDamageMultiplier: r.direct,
+        damageScaleMultiplier: r.scales,
+        ...(r.finisher === 1 ? {} : { finisherMultiplier: r.finisher }),
+        ...(r.transferred ? { damageTransferMultiplier: r.transfer } : {}),
+        ...(site.snapshot ? { usesAttackSnapshot: true, currentAttack: r.current_attack } : {}),
+        canCritical: r.can_critical,
+        criticalRate: r.chance,
+        criticalDamageIncrease: r.increase,
+        criticalExpectationMultiplier: r.average,
+        enemyDefense: r.defense,
+        enemyResistancePercent: r.percent,
+        ...(r.has_base_percent ? { enemyBaseResistancePercent: r.base_percent } : {}),
+        damageTakenMultiplier: r.taken,
+        weaknessDamageMultiplier: r.weakness,
+        shelterDamageMultiplier: r.shelter,
+        resistancePercentMultiplier: r.percent_factor,
+        ...(r.has_level ? { levelCoefficient: r.level_factor } : {}),
+        standardCalculation: site.standard,
+        sourceLevel: operators[source - 1].panel.level,
+        ...(site.standard ? { skillMultiplierPercent: r.scale_percent } : {}),
+        ...(r.matched && site.scale ? { skillMultiplierSourceKey: site.scale } : {}),
+        ...(r.split
+          ? {
+              artsIntensityMultiplier: r.factor,
+              ...(site.aggregate
+                ? { spellBurstEnhanceFactor: r.factor }
+                : { additionalScaleMultiplier: r.extra }),
+            }
+          : {}),
+        ...(r.has_intensity ? { artsIntensity: r.intensity } : {}),
+        ...(hit.reaction ? { reactionDamageKind: hit.reaction } : {}),
+      });
+      break;
   }
 }
 
-export function damageReceipt(view, r, mods, panel, calculation) {
-  const { meta, host, root, producer, buffs, collector } = view;
-  const [
-    who,
-    cast,
-    p,
-    hit,
-    n,
-    separate,
-    scale,
-    extra,
-    multiplier,
-    baseDamage,
-    damageScaleMultiplier,
-    finalAttackValue,
-    critical,
-    criticalMultiplier,
-    nonCriticalDamage,
-    criticalDamage,
-    expectedDamage,
-    value,
-    actualDamage,
-    remainingHealth,
-    defenseMultiplier,
-    resistanceMultiplier,
-    level,
-    burst,
-    arts,
-  ] = r;
-  const site = meta.hits[hit],
-    originId = meta.origins[r[39]]?.action;
-  const buff = p > 0 ? buffs.get(p) : undefined;
-  const castId = meta.casts[cast]?.id ?? buff?.sourceActionId,
-    stepKey = site.key;
-  const sourceId = host(who),
-    targetId = meta.enemy,
-    producedBy = producer(p, cast, who, cast ? undefined : originId);
-  const hitIdentity = collector.nextHitIdentity(producedBy, sourceId, targetId);
-  const same = site.base.standardCalculation && sameScale(n, scale);
-  const calc =
-    same && calculation && sameScale(calculation.result, scale)
-      ? calculation
-      : separate
-        ? baseCalculation(calculation, scale)
-        : undefined;
-  const data = {
-    ...site.base,
-    ...panel,
-    value,
-    damageBeforeAbsorption: value,
-    actualDamage,
-    remainingHealth,
-    isCritical: !!critical,
-    criticalMultiplier,
-    defenseMultiplier,
-    resistanceMultiplier,
-    ...(site.snapshot ? { usesAttackSnapshot: true, currentAttack: r[45] } : {}),
-    criticalRate: r[40],
-    criticalDamageIncrease: r[41],
-    criticalExpectationMultiplier: r[42],
-    enemyResistancePercent: r[43],
-    resistancePercentMultiplier: Math.max(0, 1 - r[43] / 100),
-    shelterDamageMultiplier: r[44],
-    weaknessShelterMultiplier: 1,
-    runtimeExtensionMultiplier: 1,
-    igniteMultiplier: site.ignite ? level : 1,
-    physicalInflictionMultiplier: site.reaction === 'physicalInfliction' ? level : 1,
-    ...(buff
-      ? {
-          buffId: buff.definition.id,
-          buffOwnerId: buff.owner.ownerId,
-          buffInstanceId: buff.instanceId,
-        }
-      : {}),
-    ...(cast ? { skillType: root(cast).category } : {}),
-    ...(!cast && !buff && originId ? { sourceActionId: originId } : {}),
-    baseDamage: separate
-      ? (panel ?? site.base).attack * scale
-      : baseDamage / (site.base.finisherMultiplier || 1),
-    hitIdentity,
-    hitCriticalOverride: null,
-    finalAttackValue,
-    ...(site.base.standardCalculation ? { skillMultiplierPercent: scale * 100 } : {}),
-    ...(site.scale && same ? { skillMultiplierSourceKey: site.scale } : {}),
-    calculationMultiplier: 1,
-    damageScaleMultiplier,
-    nonCriticalDamage,
-    criticalDamage,
-    expectedDamage,
-    ...(site.catalog
-      ? { sourceActionId: buff.sourceActionId, ...(cast ? { castId } : {}) }
-      : castId
-        ? { castId, hitId: deriveHitId(castId, stepKey) }
-        : {}),
-  };
-  if (site.tags?.includes('canBreakWeakness'))
-    Object.assign(data, { canBreakWeakness: true, breaksWeakness: false });
-  if (site.ignite) data.levelCoefficient = level;
-  if (site.reaction)
-    Object.assign(data, {
-      ...(separate
+export function damageReceipt(hit, r, calculation) {
+  const { entry, site, data, mods } = hit;
+  return {
+    ...entry,
+    ...(mods.length ? { appliedDamageModifiers: mods } : {}),
+    ...(calculation ? { skillMultiplierCalculation: calculation } : {}),
+    data: {
+      ...data,
+      value: r.value,
+      damageBeforeAbsorption: r.before_absorption,
+      actualDamage: r.actual,
+      remainingHealth: r.remaining,
+      isCritical: r.critical,
+      criticalMultiplier: r.multiplier,
+      defenseMultiplier: r.defense,
+      resistanceMultiplier: r.resistance,
+      weaknessShelterMultiplier: r.weakness_shelter,
+      runtimeExtensionMultiplier: 1,
+      igniteMultiplier: r.ignite,
+      physicalInflictionMultiplier: r.physical,
+      nonCriticalDamage: r.normal,
+      criticalDamage: r.critical_damage,
+      expectedDamage: r.expected,
+      ...(site.type === 'lifeDrain'
         ? {
-            artsIntensityMultiplier: multiplier,
-            ...(arts < 0 ? {} : { artsIntensity: arts }),
-            additionalScaleMultiplier: extra,
+            baseDamage: r.before_absorption,
+            finalAttackValue: r.before_absorption,
+            canCritical: false,
           }
         : {}),
-      reactionDamageKind: site.reaction,
-      levelCoefficient: level,
-      ...(burst ? { spellBurstType: meta.strings[burst] } : {}),
-    });
-  for (let i = 0; i < enums.Zone.length; i++) {
-    const zone = enums.Zone[i],
-      offense = r[25 + i],
-      defense = r[25 + enums.Zone.length + i];
-    if (offense === 1 && defense === 1) continue;
-    data['damageScale:' + zone] = Math.max(0, offense * defense);
-    data['damageScale:' + zone + ':attacker'] = offense;
-    data['damageScale:' + zone + ':defender'] = defense;
-  }
-  const stats = ['Atk', ...meta.statOrder];
-  const attack = [
-    ...site.details.filter(m => stats.includes(m.attribute)),
-    ...mods
-      .filter(m => !m.zone && stats.includes(m.attribute))
-      .sort(
-        (a, b) =>
-          stats.indexOf(a.attribute) - stats.indexOf(b.attribute) ||
-          (a.buff?.instanceId ?? 0) - (b.buff?.instanceId ?? 0),
-      ),
-  ];
-  const adjustments = mods.filter(m => m.kind === 'damageScale');
-  const contributions = [
-    ...(site.snapshot ? [...attack, ...adjustments] : [...adjustments, ...attack]),
-    ...site.details.filter(m => !stats.includes(m.attribute)),
-    ...mods.filter(m => m.kind === 'attribute' && !m.zone && !stats.includes(m.attribute)),
-    ...mods.filter(m => m.kind === 'attribute' && m.zone),
-  ];
-  return {
-    event: 'DamageApplied',
-    producedBy,
-    ...(site.tags?.length ? { damageTags: site.tags } : {}),
-    ...(contributions.length ? { appliedDamageModifiers: contributions } : {}),
-    sourceId,
-    targetId,
-    ...(calc ? { skillMultiplierCalculation: calc } : {}),
-    data,
+    },
   };
 }

@@ -10,17 +10,16 @@ self.onmessage=async({data})=>{
  try{postMessage({result:await measure(data)})}catch(e){postMessage({error:e.stack?.slice(0,1100)})}
 }`;
 export const files = [
-  'compiled/contracts.mjs',
+  'compiled/layout.mjs',
+  'compiled/events.mjs',
   'compiled/reference.mjs',
+  'compiled/compile.mjs',
+  'compiled/projection.mjs',
   'checks/measure.mjs',
   'checks/scenario.mjs',
   ...fs
     .readdirSync(dir + '/bridge')
-    .filter(
-      n =>
-        n.endsWith('.mjs') &&
-        !['build.mjs', 'host.mjs', 'contract.mjs', 'standalone.mjs'].includes(n),
-    )
+    .filter(n => n.endsWith('.mjs') && !['build.mjs', 'host.mjs', 'contract.mjs'].includes(n))
     .map(n => 'bridge/' + n),
 ];
 export function percentile(values, p = 0.5) {

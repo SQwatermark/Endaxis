@@ -1,4 +1,4 @@
-// 构建期读取正式类型。下沉到程序前需要解析的引用和动态操作数由编译器显式指定。
+// 核对正式游戏数据契约和内核协议的公共部分，保留动作及条件清单供覆盖检查使用。
 import fs from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
@@ -121,6 +121,9 @@ records.Modifier = fields(declared('modifiers', 'AttributeModifier'), {
   Value: 'Value',
 });
 
+const catalogActions = declared('buffs', 'CombatBuffDefinitionAction').types.map(entry =>
+  literal(checker.getTypeOfPropertyOfType(entry, 'kind')),
+);
 const actions = {};
 for (const a of declared('actions', 'CombatStepDefinition').types) {
   const kind = literal(checker.getTypeOfPropertyOfType(a, 'kind'));
@@ -135,15 +138,32 @@ for (const a of declared('actions', 'CombatStepDefinition').types) {
 }
 const out = path.resolve(root, 'compiled');
 fs.mkdirSync(out, { recursive: true });
+// 两侧各自拥有类型。桥接显式转换大小写和动态操作数，字段漂移直接阻断打包。
+export function checkContract(layout) {
+  for (const [name, fields] of Object.entries(records)) {
+    const expected = Object.fromEntries(
+      Object.entries(fields).map(([field, t]) => [
+        field.replace(/[A-Z]/g, s => '_' + s.toLowerCase()),
+        t,
+      ]),
+    );
+    if (JSON.stringify(layout.records[name]) !== JSON.stringify(expected))
+      throw Error('Stale program record ' + name);
+  }
+  for (const [name, options] of Object.entries(unions)) {
+    const actual = Object.keys(layout.unions[name] ?? {}).sort();
+    if (JSON.stringify(actual) !== JSON.stringify(Object.keys(options).sort()))
+      throw Error('Stale program enum ' + name);
+  }
+  for (const [name, values] of Object.entries(enums)) {
+    for (const value of values)
+      if (!layout.enums[name]?.includes(value)) throw Error('Missing ' + name + '.' + value);
+  }
+}
 fs.writeFileSync(
-  path.join(out, 'contracts.mjs'),
-  '// Generated from game-data-contract\n' +
-    Object.entries({ records, unions, enums })
-      .map(([name, x]) => 'export const ' + name + ' = ' + JSON.stringify(x, null, 2))
-      .join('\n') +
-    '\n',
+  path.join(out, 'actions.json'),
+  JSON.stringify({ actions, catalogActions }, null, 2),
 );
-fs.writeFileSync(path.join(out, 'actions.json'), JSON.stringify(actions, null, 2));
 fs.writeFileSync(
   path.join(out, 'conditions.json'),
   JSON.stringify(names('conditions', 'COMBAT_CONDITION_KINDS'), null, 2),

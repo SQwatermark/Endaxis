@@ -2,6 +2,7 @@ use super::*;
 
 #[derive(Clone)]
 struct Watch {
+    handle: usize,
     owner: usize,
     buff: usize,
     pc: usize,
@@ -18,12 +19,36 @@ struct Applied {
 #[derive(Default, Clone)]
 pub struct EntityTags {
     next: usize,
+    consumed: Vec<(usize, usize)>,
     applied: Vec<Applied>,
     observers: Vec<Watch>,
 }
 impl Engine<'_> {
+    pub fn exact_operator_tag(&self, owner: usize, tag: usize) -> bool {
+        self.w.tags.applied.iter().any(|a| {
+            if a.target != owner {
+                return false;
+            }
+            let Op::AddTags { ref paths, .. } = self.p.code[a.pc - 1].op else {
+                unreachable!()
+            };
+            paths[a.path].keys.first() == Some(&tag)
+        }) || self.w.buffs.iter().any(|b| {
+            b.owner == owner
+                && b.tags_applied
+                && !b.dead
+                && self.p.effects[b.def - 1].exact_tags.contains(&tag)
+                && !self.w.tags.consumed.contains(&(b.id, tag))
+        })
+    }
     pub fn tagged(&self, who: usize, tag: usize) -> bool {
-        if who == ENEMY && self.p.enemy_tags.contains(&tag) {
+        if self.knock_down_tagged(who, tag) {
+            return true;
+        }
+        if enemy_index(who)
+            .and_then(|i| self.p.enemies.get(i))
+            .is_some_and(|e| e.enemy_tags.contains(&tag))
+        {
             return true;
         }
         if let Some(o) = self.w.object(who) {
@@ -40,8 +65,34 @@ impl Engine<'_> {
             }
         }
         self.w.buffs.iter().any(|b| {
-            b.owner == who && !b.dead && b.enabled && self.p.effects[b.def - 1].tags.contains(&tag)
+            b.owner == who
+                && !b.dead
+                && b.tags_applied
+                && self.p.effects[b.def - 1].tags.contains(&tag)
+                && !self.w.tags.consumed.contains(&(b.id, tag))
         })
+    }
+    // 控制组件按计数消耗一次现存标签，不能结束提供该标签的整个 Buff。
+    pub fn consume_control_tag(&mut self, owner: usize, tag: usize) -> Result {
+        if let Some(index) = self.w.tags.applied.iter().position(|a| {
+            let Op::AddTags { ref paths, .. } = self.p.code[a.pc - 1].op else {
+                unreachable!()
+            };
+            a.target == owner && paths[a.path].keys.first() == Some(&tag)
+        }) {
+            self.w.tags.applied.remove(index);
+            self.tags_changed(owner)?;
+        } else if let Some(b) = self.w.buffs.iter().find(|b| {
+            b.owner == owner
+                && !b.dead
+                && b.tags_applied
+                && self.p.effects[b.def - 1].tags.contains(&tag)
+                && !self.w.tags.consumed.contains(&(b.id, tag))
+        }) {
+            self.w.tags.consumed.push((b.id, tag));
+            self.tags_changed(owner)?;
+        }
+        Ok(())
     }
     pub fn observe_tags(
         &mut self,
@@ -52,21 +103,21 @@ impl Engine<'_> {
         when: bool,
         body: usize,
     ) -> Result {
-        if c.producer <= 0 {
+        let Producer::Buff(buff) = c.producer else {
             return Err(Fault::Unsupported("missing tag listener owner"));
-        }
-        let buff = c.producer as usize;
-        if self
-            .w
-            .tags
-            .observers
-            .iter()
-            .any(|w| w.buff == buff && w.pc == pc)
-        {
+        };
+        if scope.skill_actions.iter().any(|entry| {
+            entry.pc == pc
+                && entry.interval == scope.interval
+                && matches!(entry.kind, slots::Release::TagWatch(_))
+        }) {
             return Ok(());
         }
-        let matched = actions::matches(&query.tags, query.mode, |k| self.tagged(c.owner, k));
+        let handle = self.next_registration();
+        scope.track(pc, c.owner, slots::Release::TagWatch(handle));
+        let matched = conditions::matches(&query.tags, query.mode, |k| self.tagged(c.owner, k));
         self.w.tags.observers.push(Watch {
+            handle,
             buff,
             pc,
             owner: c.owner,
@@ -74,15 +125,23 @@ impl Engine<'_> {
             matched,
         });
         if matched == when {
-            self.execute(c, scope, body)?;
+            self.instant(c, scope, body)?;
         }
         Ok(())
+    }
+    pub fn unwatch(&mut self, handle: usize) {
+        self.w.tags.observers.retain(|w| w.handle != handle)
     }
     pub fn stop_observing_tags(&mut self, buff: usize) {
         self.w.tags.observers.retain(|w| w.buff != buff)
     }
     // 只在匹配状态变化时执行。先写入新的匹配结果，回调可以同步添加标签或结束其它订阅。
     pub fn tags_changed(&mut self, owner: usize) -> Result {
+        let buffs = &self.w.buffs;
+        self.w
+            .tags
+            .consumed
+            .retain(|(id, _)| buffs.iter().any(|b| b.id == *id && !b.dead && b.enabled));
         if self.w.tags.observers.is_empty() {
             return Ok(());
         }
@@ -92,9 +151,9 @@ impl Engine<'_> {
             .observers
             .iter()
             .filter(|w| w.owner == owner)
-            .map(|w| (w.buff, w.pc))
+            .map(|w| (w.handle, w.buff, w.pc))
             .collect();
-        for (id, pc) in listeners {
+        for (handle, id, pc) in listeners {
             let Op::WatchTags {
                 ref query,
                 when,
@@ -103,13 +162,13 @@ impl Engine<'_> {
             else {
                 unreachable!()
             };
-            let matched = actions::matches(&query.tags, query.mode, |k| self.tagged(owner, k));
+            let matched = conditions::matches(&query.tags, query.mode, |k| self.tagged(owner, k));
             let Some(w) = self
                 .w
                 .tags
                 .observers
                 .iter_mut()
-                .find(|w| w.buff == id && w.pc == pc)
+                .find(|w| w.handle == handle)
             else {
                 continue;
             };

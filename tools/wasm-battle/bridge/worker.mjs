@@ -1,5 +1,5 @@
 import { IndependentBattle } from './battle.mjs';
-import { postSimulationResult } from '../compiled/reference.mjs';
+import { postSimulationResult } from '../compiled/projection.mjs';
 export { IndependentBattle };
 
 // 一个 Worker 对应一个战斗。主线程只传编译后的程序和修改命令，不持有 Rust 的内存地址。
@@ -68,11 +68,20 @@ function createHandler(module, post) {
         ...(saved ? { checkpoint: saved } : {}),
       });
     } catch (error) {
-      post({ id, ok: false, error: error.name, message: error.message });
+      // 输入在解码前就被拒绝时旧战斗仍有效。解码失败则连同其切面一起作废。
+      if (!battle.plan) {
+        cuts.clear();
+        base = undefined;
+      }
+      post({ id, ok: false, error: error.name, message: error.message, unloaded: !battle.plan });
     }
   };
   function status() {
-    return { frame: battle.frame, bytes: battle.bytes, entries: battle.receiptCount };
+    return {
+      frame: battle.frame,
+      bytes: battle.bytes,
+      entries: battle.isReady ? battle.receiptCount : 0,
+    };
   }
 }
 export function connectWorker(port) {

@@ -1,74 +1,101 @@
-# 独立战斗内核实验
+# Endaxis 战斗内核
 
-这里用同一份 Endaxis 项目对照正式 TypeScript 模拟器和两种 Rust/Wasm 实现。网页仍使用正式模拟器。继续移植前请读[交接说明](HANDOFF.md)，其中记录了架构取舍、验证范围、性能和待处理问题。
+[原生库](rust/lib.rs)和浏览器的 `battle.wasm` 由同一个 Rust crate 构建。每场战斗持有自己的时钟、行动队列、对象、变量、随机流和回执。Rust 可以在没有浏览器或 Node.js 的进程中执行已编译的战斗程序。
 
-| 实现                              | 适用场景                                                         | 入口                                                      |
-| --------------------------------- | ---------------------------------------------------------------- | --------------------------------------------------------- |
-| [从 TS 编译的内核](aot/README.md) | 验证战斗规则、切面与改轴结果，逐步将耗时部分替换为静态 Rust 实现 | `npm run build:wasm-battle` 和 `npm run test:wasm-battle` |
-| [手写原型](PROTOTYPE.md)          | 研究紧凑的战斗状态与执行方式，在规则已覆盖的方案上测量速度       | `node tools/wasm-battle/check.mjs`                        |
+网页仍使用现有的 TypeScript 模拟服务。这里提供独立的编译入口、战斗会话和浏览器 Worker，供接入和对照。内核遇到无效输入或不支持的规则会报错，不会转交给网页模拟器续算。当前使用场景为排轴器中的标准方案，录制回放和自动排轴未接入这个入口。
 
-两者从[相同的场景编译结果](shared/prepare.ts)生成各自的内核输入，共用 [shared/rules.rs](shared/rules.rs) 中的数值比较、标签集合判断和时间曲线计算。每次模拟只使用一种内核。三方对照的运行方式见[同轴计时](aot/README.md#同轴计时)。
+## 构建
 
-## 运行手写原型
-
-使用仓库要求的 Node.js 22.12 或更高版本、npm 和安装了 `wasm32-unknown-unknown` 目标的 Rust 工具链。在仓库根目录执行下列命令。已安装锁定的 npm 依赖和 Rust 目标时可直接运行最后一行。
+在仓库根目录使用项目规定的 Node.js、npm、Rust 和 Cargo。
 
 ```sh
 npm ci
 rustup target add wasm32-unknown-unknown
-node tools/wasm-battle/check.mjs
+npm run build:wasm-battle
 ```
 
-脚本用 Vite 构建正式参照包，从游戏数据契约生成传输类型，再直接用 `rustc` 编译普通版和覆盖审计版 Wasm。无需 Cargo 包、游戏安装目录、外部项目或运行中的网页服务。
+浏览器使用以下同目录产物。使用 HTTP 服务加载模块，建议为 `battle.wasm` 设置 `application/wasm`。
 
-默认检查使用仓库自带的游戏定义，生成投射物与子技能、四人连携、战技替换三个示例。可将 `tools/wasm-battle/examples/Endaxis_Kernel.json` 导入正式网页查看。脚本会比较完整模拟、分段推进、切面恢复、改轴和重置结果。受控用例或任一示例出现不支持的规则都会使检查失败。
+| 文件                      | 用途                                            |
+| ------------------------- | ----------------------------------------------- |
+| `compiled/compiler.mjs`   | 从正式的游戏数据仓库和方案编译出一份战斗程序    |
+| `compiled/client.mjs`     | 创建并独占 Worker，按提交顺序处理命令，拼接回执 |
+| `compiled/worker.mjs`     | Worker 启动入口                                 |
+| `compiled/standalone.mjs` | 同步会话、结果投影和 Worker 消息处理            |
+| `compiled/battle.wasm`    | 无宿主导入的 Rust 战斗内核                      |
 
-### 浏览器及性能
+编译器和客户端附有供本仓库使用的类型声明。`npm run build:wasm-battle -- --checks` 另行构建对照工具依赖的入口。正式网页的构建无需安装 Rust。
+
+## 使用方案
+
+以下示例在 `tools/wasm-battle` 下运行。`repository` 是已装入方案所需定义的 `GameDataRepository`，`scenario` 是正式存档解析得到的 `ScenarioDocument`。编译时指定最终停止帧，避免把中途保存切面的帧误当成整场战斗的终点。
+
+```js
+import { prepareBattle } from './compiled/compiler.mjs';
+import { BattleWorker } from './compiled/client.mjs';
+
+const end = scenario.battle.simulationRange?.endFrame ?? scenario.battle.durationFrames;
+const plan = prepareBattle(repository, scenario, end);
+const worker = await BattleWorker.open();
+try {
+  await worker.load(plan, { transfer: true });
+  const cutFrame = Math.floor((plan.initial + end) / 2);
+  const prefix = await worker.run(cutFrame);
+  const saved = await worker.save();
+  try {
+    const original = await worker.run();
+    await worker.restore(saved);
+    const repeated = await worker.run();
+    console.log(prefix.frame, original.finalEnemyHealth, repeated.finalEnemyHealth);
+  } finally {
+    await worker.release(saved);
+  }
+} finally {
+  worker.close();
+}
+```
+
+- `load` 默认复制程序。指定 `transfer: true` 后，原来的 `plan.data` 缓冲被移交给 Worker，只能使用一次。
+- `advance(frame)` 推进战斗，不向调用者发送明细。`run(frame)` 返回截至目标帧的完整 `ScenarioSimulationRun`，省略帧号时运行至编译终点。首次推进会处理初始帧，再次推进至同一帧不会重复执行。
+- `save()` 返回仅在本会话内有效的切面。可多次 `restore(saved)`。最近一次已发布的回执在保存时仍可用，后续同分支请求就只传输新增部分。没有可共享的历史时，接收方取得完整回执。
+- 恢复后可在 `run` 前调用 `retime(castId, frame)` 移动一项尚未提交的固定技能或整个连续组。连续组传组头的 ID，包括已禁用的组头。新帧可以跨过其他输入，但必须在当前已处理帧之后且不越过编译终点。同帧操作仍按存档声明顺序处理。新增或删除技能、修改构筑及场景配置需重新编译。
+- `release(saved)` 释放切面。`reset()` 依原程序重开战斗，仍可恢复之前的切面。加载另一个程序或关闭 Worker 会使原切面失效。
+- 如果推进时发生战斗错误，应恢复有效切面或重置会话。程序解码失败需要重新加载。Worker 发生通信错误会拒绝待处理的请求。
+
+已有自己的 Worker 时，可以在其中直接使用 `compiled/standalone.mjs` 导出的 `IndependentBattle`。构造时传入 `WebAssembly.Module` 和 `plan`。同步调用 `advance(frame)` 后用 `collect()` 取得结果，或用 `run()` 一次运行至终点。无需再创建一个 Worker。
+
+## 使用原生库
+
+其他 Rust 程序可以把本目录作为路径依赖。用 `SharedProgram::new(program)` 验证 Rust 构造的程序，或用 `SharedProgram::from_words(words)` 加载同版编译器的 `Float64Array` 数值。跨进程传输需同时比对 `plan.abi` 与 `endaxis_battle::ABI`。编译程序是版本相关的内部格式，项目存档仍由 Endaxis 管理。
+
+```rust
+use endaxis_battle::{Battle, BattleError, SharedProgram};
+
+fn run(program: &SharedProgram) -> Result<f64, BattleError> {
+    let mut battle = Battle::from_shared(program.clone());
+    let end = battle.program().end;
+    let batch = battle.advance(end)?;
+    for receipt in batch.iter() {
+        println!("{} {:?}", receipt.frame, receipt.event);
+    }
+    Ok(battle.state()?.damage())
+}
+```
+
+`advance` 返回本次推进新增的 `ReceiptBatch`。批次借用会话的输出缓冲，下一次可变调用前消费即可。`state()` 提供只读视图，`summary()` 复制结算需要的资源、生命和失衡信息。原生切面的恢复、改轴和释放示例见 [checks/native.rs](checks/native.rs)。
+
+## 验证
 
 ```sh
-node tools/wasm-battle/check.mjs --chrome
-node tools/wasm-battle/check.mjs --benchmark
+cargo test --locked --manifest-path tools/wasm-battle/Cargo.toml
+cargo clippy --locked --manifest-path tools/wasm-battle/Cargo.toml --all-targets --features coverage -- -D warnings
+npm run test:wasm-battle
+npm run test:wasm-battle -- --corpus <项目文件或目录> --chrome
 ```
 
-可选的浏览器检查用 Playwright 启动本机 Chrome。它通过独立 Worker 传输编译后的程序，核对完整结果和复用回执前缀后的增量结果。`--benchmark` 包含 `--chrome`，额外测量完整重算、切面改轴、编译、内核推进和回执投影。性能口径见[手写原型说明](PROTOTYPE.md#性能口径)。
+默认测试包含可生成的示例、固定场景、全干员场景、切面、原生与 Wasm 的原始回执对照，以及一份可独立重建的项目。附加 `--chrome` 使用本机 Chrome 验证实际的模块和 Worker 传输。附加 `--edits` 会从每个输入集抽取多次前移、后移、跨越其他输入和同帧移动，逐次对照修改后的存档。
+附加 `--benchmark` 还会计时，整个过程比正确性检查更久。
 
-### 使用自己的方案
+指定 `--manifest <清单文件>` 时，用环境变量 `ENDAXIS_PUBLIC_INPUT` 和 `ENDAXIS_LOCAL_INPUT` 指向对应原始项目目录。清单由 [inputs.mjs](inputs.mjs) 按内容摘要和方案序号定位输入，缺少任一原文件都会失败。生成的样本、编译产物和本地报告分别保存在 `examples/`、`compiled/` 和 `analysis/`，均不提交。
 
-```sh
-node tools/wasm-battle/check.mjs --corpus ./tmp/projects --chrome
-node tools/wasm-battle/check.mjs --corpus ./tmp/projects/team.json --benchmark
-```
-
-`--corpus` 可传单个项目 JSON 或仅含 Endaxis 项目的目录。目录只扫描第一层，跳过 `manifest.json`，按文件名排序，同内容文件去重，按项目内的顺序逐个处理方案。先检查内建用例，再运行自选样本。耗时对比仅包含有技能块且全结果一致的自选方案。
-
-要多次对比同一组输入，先把生成的 `analysis/corpus.json` 另存到输出目录以外。例如在 PowerShell 中执行以下命令。
-
-```powershell
-Copy-Item tools/wasm-battle/analysis/corpus.json tmp/battle-cases.json
-$env:ENDAXIS_LOCAL_INPUT = './tmp/projects'
-node tools/wasm-battle/check.mjs --manifest ./tmp/battle-cases.json --benchmark
-```
-
-`--manifest` 与 `--corpus` 二选一。清单是数组，每项记录从 0 开始的连续编号 `i`、项目内方案下标 `index`、输入分组 `local` 和去掉开头 BOM 后的 UTF-8 文本 SHA-256 摘要 `digest`。自动索引的项目属于本地组。混合清单中 `local` 为 `false` 的文件从 `ENDAXIS_PUBLIC_INPUT` 指定的目录读取。改名不影响匹配，改动文件内容后需重新生成清单。
-
-### 阅读输出
-
-以下目录相对于 `tools/wasm-battle/`，均为本地生成。复测时以本次运行选项对应的文件为准。请勿提交生成的项目、原始回执或样本清单。
-
-| 路径                                                          | 用途                                           |
-| ------------------------------------------------------------- | ---------------------------------------------- |
-| `compiled/battle.wasm`、`compiled/program.rs`                 | 普通版内核及生成的程序定义                     |
-| `compiled/standalone.mjs`、`compiled/included.json`           | Worker 模块和实际打包的依赖清单                |
-| `analysis/fixture-results.json`、`analysis/real-results.json` | 受控用例及项目逐方案结果，含首次失败的原因     |
-| `analysis/coverage.json`、`analysis/workload.json`            | 动作、条件与信号覆盖，以及参照端实际触发的机制 |
-| `analysis/variants.json`                                      | 期望及采样模式下各阶段的对照结果               |
-| `analysis/transport.json`                                     | 启用 Chrome 后的跨线程检查结果                 |
-| `analysis/bench-chrome.json`、`analysis/status.json`          | 启用性能测量后的逐项耗时、分位数和汇总         |
-
-**外部样本的检查成功不代表全部方案可用。** `exact` 表示正式结果逐项相同。`unsupported` 表示当前内核拒绝处理某项规则，检查会继续统计其他方案。`mismatch` 表示同一输入产生了不同结果，`error` 表示运行异常，两者都会使检查失败。没有可验证的非空方案时也会停止。对比两个提交时按同一清单检查每项状态，尤其注意从 `exact` 退回 `unsupported` 的样本。
-
-## 常见问题
-
-- 编译器找不到 `std` 时，检查当前 `rustc` 所属工具链是否安装了 Wasm 目标。
-- 找不到源项目时，检查两组输入目录、文件摘要和项目内方案下标。
-- ABI 不一致时，从 `check.mjs` 重新构建整个工具。禁止手改生成文件或把一个版本的编译结果交给另一版本的 Wasm。
+实现边界、改动规则及验收范围见[交接说明](HANDOFF.md)。

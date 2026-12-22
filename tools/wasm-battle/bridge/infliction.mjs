@@ -3,18 +3,17 @@ import {
   NATIVE_ELEMENT_VALUES,
   skillSettings,
   createSkillSettingSource,
-} from '../compiled/reference.mjs';
+} from '../compiled/compile.mjs';
 import { requireRule } from './errors.mjs';
+import { pascal } from './operands.mjs';
+import { compileHit } from './damage-plan.mjs';
 
 const settings = createSkillSettingSource(skillSettings);
 export function compileSetting(builder, item) {
   const formula = item.enhance?.formula;
-  requireRule(
-    !formula ||
-      (['linear', 'saturating'].includes(formula.kind) && item.enhance.target === 'caster'),
-    'data table',
-  );
+  requireRule(!formula || ['linear', 'saturating'].includes(formula.kind), 'data table');
   return {
+    source: { kind: pascal(item.enhance?.target ?? 'caster') },
     key: builder.key(item.storeKey),
     column: builder.value(item.column),
     values: item.values,
@@ -26,9 +25,36 @@ export function compileSetting(builder, item) {
   };
 }
 
+// 只有没有生成触发图的目录定义才包含这道完整结算。
+export function compileCatalogBurst(b, def, scope) {
+  const { burstType, damageType, skillSettingDataKey, skillSettingColumn } = def.spellBurst;
+  const label = {
+    Fire: 'fireBurst',
+    Pulse: 'electricBurst',
+    Cryst: 'cryoBurst',
+    Natural: 'natureBurst',
+  }[burstType];
+  const row = settings.getSetting(skillSettingDataKey);
+  requireRule(label && row, 'missing spell burst data for ' + burstType);
+  const formula = row.enhanceFormulaKey && settings.getEnhanceFormula(row.enhanceFormulaKey);
+  const setting = compileSetting(b, {
+    storeKey: skillSettingDataKey,
+    column: skillSettingColumn,
+    values: row.values,
+    enhance: formula && formula.kind !== 'none' ? { formula, target: 'caster' } : null,
+  });
+  const { hit } = compileHit(b, scope, {
+    kind: 'catalogBurst',
+    parameters: { attacker: 'actionSource', damageType, tags: [label] },
+  });
+  return { kind: 'CatalogBurst', element: b.key(def.role.element), hit, setting };
+}
+
 // 只把可由本程序产生的元素组合装入程序。究竟发生哪次转化、消耗几层在执行时决定。
 export function compileReactions(b) {
   const elements = new Set([...b.inflictions.values()].map(s => s.element));
+  for (const effect of b.effects)
+    if (effect?.attachment) elements.add(b.meta.strings[effect.attachment]);
   const rows = [];
   for (const { who, element, inverse } of b.inflictions.values()) {
     for (const existing of elements) {

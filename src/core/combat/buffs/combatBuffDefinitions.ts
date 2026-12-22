@@ -88,7 +88,8 @@ const programs = new WeakMap<
   { revision: string; program: ResolvedSkillBuffDefinition }
 >();
 
-function resolveCatalogProgram(entry: CombatBuffDefinitionEntry, revision: string) {
+/** 只解析目录中的静态动作程序，不创建 Buff 或绑定运行时操作。 */
+export function resolveCatalogProgram(entry: CombatBuffDefinitionEntry, revision: string) {
   const previous = programs.get(entry);
   if (previous?.revision === revision) return previous.program;
   const { id, actionGraph, actions: _actions, ...properties } = entry;

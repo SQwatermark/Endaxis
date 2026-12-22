@@ -32,14 +32,30 @@ impl Engine<'_> {
         }
         Ok(())
     }
-    pub fn add_party(&mut self, pc: usize, c: Context, s: &Scope) -> Result {
+    pub fn add_party(&mut self, pc: usize, c: Context, s: &mut Scope, source: usize) -> Result {
+        let Op::GrantGlobal { count, .. } = self.p.code[pc - 1].op else {
+            unreachable!()
+        };
+        let count = self.w.read(c, &s.board, count);
+        if !count.is_finite() {
+            return Err(Fault::Unsupported("invalid global buff count"));
+        }
+        for _ in 0..count.ceil() as usize {
+            self.grant_party(pc, c, s, source)?
+        }
+        Ok(())
+    }
+    fn grant_party(&mut self, pc: usize, c: Context, s: &mut Scope, source: usize) -> Result {
         let Op::GrantGlobal {
+            ref modifiers,
+            linked,
             id: key,
             cap,
             duration,
             ref board,
             ref bind,
             ref grants,
+            ..
         } = self.p.code[pc - 1].op
         else {
             unreachable!()
@@ -64,7 +80,19 @@ impl Engine<'_> {
         }
         self.w.next_party += 1;
         let id = self.w.next_party;
+        if linked {
+            s.track(pc, c.owner, slots::Release::Global(id))
+        }
         self.w.party.push(PartyEffect {
+            modifiers: modifiers
+                .iter()
+                .map(|m| resources::SpModifier {
+                    attribute: m.attribute,
+                    multiply: m.multiply,
+                    refund: m.refund,
+                    value: data.read(m.value),
+                })
+                .collect(),
             id,
             key,
             remaining: data.read(duration),
@@ -73,13 +101,36 @@ impl Engine<'_> {
         let origin = if c.origin != 0 {
             c.origin
         } else if c.cast != 0 {
-            self.p.inputs[c.cast - 1].origin
+            self.w.casts[c.cast - 1].origin
         } else {
             return Err(Fault::Unsupported("party effect origin"));
         };
-        emit!(self, GlobalBuff, id, key, c.source, c.cast, c.producer, origin);
+        self.track_child(
+            Context {
+                owner: c.source,
+                origin,
+                ..c
+            },
+            MarkStep::globalBuff,
+            id,
+            key,
+            c.source,
+            0,
+        );
+        self.log.record(
+            self.w.frame,
+            Event::GlobalBuff {
+                id,
+                key,
+                source,
+                cast: c.cast,
+                cause: c.producer,
+                origin,
+                actor: c.source,
+            },
+        );
         let ctx = Context {
-            source: c.source,
+            source,
             owner: c.owner,
             input: c.input,
             origin,
@@ -87,8 +138,11 @@ impl Engine<'_> {
         };
         for owner in (1..=self.p.actors.len()).rev() {
             for g in grants {
-                let def = data.read(g.effect) as usize;
-                let mut child = Board::defaults(&self.p.effects[def - 1].initial, 0);
+                let def = g.effect.resolve(self, ctx, &data)?;
+                let definition = &self.p.effects[def - 1];
+                let mut child = Board::defaults(&definition.initial, 0);
+                child.apply_text(&definition.text);
+                child.apply_text(&g.text);
                 for a in &g.assign {
                     child.assign(
                         a.key,
@@ -122,37 +176,160 @@ impl Engine<'_> {
         }
         Ok(())
     }
-    pub fn release_affixes(&mut self) -> Result {
-        if self.w.affixes.is_empty() {
-            return Ok(());
+}
+
+// 技能词缀持有施法、预施放请求和派生对象的引用。引用在对应对象回收时释放，
+// 同一施法编号派生的新对象也能独立延续词缀。
+#[derive(Clone)]
+pub struct Affix {
+    pub owner: usize,
+    pub order: usize,
+    buff: usize,
+    cast: usize,
+    references: usize,
+    pending: bool,
+    bindings: Vec<Binding>,
+}
+#[derive(Clone, Copy, PartialEq)]
+enum Binding {
+    Entity(usize),
+    Buff(usize),
+}
+
+pub fn affix_event(event: usize) -> bool {
+    matches!(
+        event,
+        Signal::beforeCastSkill
+            | Signal::skillEnd
+            | Signal::outputBuff
+            | Signal::abilityEntitySpawned
+            | Signal::projectileLaunched
+    )
+}
+
+impl Engine<'_> {
+    pub fn bind_affix(&mut self, c: Context, s: &mut Scope, pc: usize) -> bool {
+        let Producer::Buff(buff) = c.producer else {
+            return false;
+        };
+        let owner = c.owner;
+        let Some(actor) = self.w.members.get(owner.wrapping_sub(1)) else {
+            return false;
+        };
+        let Some(source) = self
+            .processing
+            .filter(|current| current.owner == owner)
+            .or(actor.ability.active)
+            .filter(|current| current.cast != 0)
+        else {
+            return false;
+        };
+        let Some(ix) = self.locate(buff) else {
+            return false;
+        };
+        let cast = source.cast;
+        self.w.buffs[ix].affix = cast;
+        let order = self.next_registration();
+        self.w.affixes.push(Affix {
+            owner,
+            order,
+            buff,
+            cast,
+            references: 1,
+            pending: false,
+            bindings: Vec::new(),
+        });
+        s.track(pc, owner, slots::Release::Affix(order));
+        true
+    }
+
+    // 延迟施法可能在原技能结束后才启动。先保留一次引用，在施法前事件中转交或释放。
+    pub fn reserve_affixes(&mut self, owner: usize, inherited: usize) {
+        if inherited == 0 {
+            return;
         }
-        let mut i = 0;
-        while i < self.w.affixes.len() {
-            let id = self.w.affixes[i];
-            let Some(b) = self.w.buffs.iter().find(|b| b.id == id && !b.dead) else {
-                self.w.affixes.remove(i);
-                continue;
-            };
-            let cast = b.affix;
-            let owner = b.owner;
-            if self.w.skills.iter().any(|r| r.ctx.cast == cast)
-                || self
-                    .w
-                    .objects
-                    .iter()
-                    .any(|o| o.ctx.cast == cast && o.ctx.source == owner)
-                || self
-                    .w
-                    .buffs
-                    .iter()
-                    .any(|a| a.affix == 0 && a.ctx.cast == cast && a.ctx.source == owner)
+        for i in 0..self.w.affixes.len() {
+            let current = &self.w.affixes[i];
+            if current.owner == owner
+                && !current.pending
+                && self.w.same_cast(current.cast, inherited)
             {
-                i += 1;
-                continue;
+                let current = &mut self.w.affixes[i];
+                current.references += 1;
+                current.pending = true;
             }
-            self.w.affixes.remove(i);
-            self.finish(id, Reason::other)?;
+        }
+    }
+
+    fn drop_affix_reference(&mut self, index: usize) -> Result {
+        let current = &mut self.w.affixes[index];
+        current.references = current.references.saturating_sub(1);
+        if current.references == 0 {
+            let buff = current.buff;
+            self.finish(buff, Reason::other)?;
         }
         Ok(())
+    }
+
+    pub fn notify_affix(&mut self, order: usize, event: Payload) -> Result {
+        let Some(index) = self.w.affixes.iter().position(|a| a.order == order) else {
+            return Ok(());
+        };
+        let current = &self.w.affixes[index];
+        if event.source != current.owner {
+            return Ok(());
+        }
+        let same = self.w.same_cast(current.cast, event.cast);
+        match event.signal {
+            Signal::beforeCastSkill => {
+                let current = &mut self.w.affixes[index];
+                if std::mem::take(&mut current.pending) {
+                    if !same {
+                        self.drop_affix_reference(index)?;
+                    }
+                } else if same {
+                    current.references += 1;
+                }
+            }
+            Signal::skillEnd if same => self.drop_affix_reference(index)?,
+            Signal::abilityEntitySpawned | Signal::projectileLaunched if same => {
+                let current = &mut self.w.affixes[index];
+                current.references += 1;
+                current.bindings.push(Binding::Entity(event.target));
+            }
+            Signal::outputBuff => {
+                let Some(output) = self.w.buffs.iter().find(|b| b.id == event.buff) else {
+                    return Ok(());
+                };
+                if output.affix == 0 && self.w.same_cast(output.ctx.cast, current.cast) {
+                    let current = &mut self.w.affixes[index];
+                    current.references += 1;
+                    current.bindings.push(Binding::Buff(event.buff));
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn release_binding(&mut self, key: Binding) -> Result {
+        // 同一实例可能被重复刷新并登记多次。先摘除引用，防止释放中的嵌套回调重复消费。
+        while let Some((index, pos)) = self
+            .w
+            .affixes
+            .iter()
+            .enumerate()
+            .find_map(|(i, a)| a.bindings.iter().position(|&v| v == key).map(|p| (i, p)))
+        {
+            self.w.affixes[index].bindings.swap_remove(pos);
+            self.drop_affix_reference(index)?;
+        }
+        Ok(())
+    }
+    pub fn release_affix_entity(&mut self, id: usize) -> Result {
+        self.release_binding(Binding::Entity(id))
+    }
+    pub fn release_affix_buff(&mut self, id: usize) -> Result {
+        self.release_binding(Binding::Buff(id))
     }
 }

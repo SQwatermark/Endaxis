@@ -11,6 +11,7 @@ import type { SpGainKind } from '../../game-data/operatorDefinition';
 import type { CombatResourceState } from '../state/environmentState';
 import type { GameplayTag } from '../tags/gameplayTags';
 import { createCombatResourceState } from './combatResourceInitialization';
+import { projectCombatResources } from './combatResourceProjection';
 import {
   SharedSpGainModifierSet,
   SharedSpRecoveryModifierSet,
@@ -147,12 +148,12 @@ export class CombatResources {
 
   /** 导出当前余额及聚合许可，供初始化和展示使用；不包含动态注册项，不能用于切面恢复。 */
   snapshot(): CombatResourceSnapshot {
-    return {
-      dashEnergy: { ...this.runtimeState.dashEnergy },
+    return projectCombatResources({
+      dashEnergy: this.runtimeState.dashEnergy,
       sp: this.runtimeState.sp,
       maxSp: this.runtimeState.maxSp,
       returnedSp: this.runtimeState.returnedSp,
-      sharedSpGain: { ...this.sharedSpGainModifiers.settings },
+      sharedSpGain: this.sharedSpGainModifiers.settings,
       spRecovery: {
         valuePerSecond: this.runtimeState.spRecoveryPerSecond,
         pauseDuration: this.runtimeState.spRecoveryPauseDuration,
@@ -160,17 +161,11 @@ export class CombatResources {
       },
       ultimateEnergySystemUnlocked: this.runtimeState.ultimateEnergySystemUnlocked,
       squad: this.runtimeState.squad.map(member => ({
-        operatorId: member.operatorId,
-        ultimateEnergy: member.ultimateEnergy,
+        ...member,
         maxUltimateEnergy: this.getMaxUltimateEnergy(member.operatorId),
-        ultimateEnergyGainMultiplier: member.ultimateEnergyGainMultiplier,
-        allowedUltimateEnergyRecoveryTags:
-          member.allowedUltimateEnergyRecoveryTags === null
-            ? null
-            : new Set(member.allowedUltimateEnergyRecoveryTags),
       })),
-      normalSkillUltimateEnergy: { ...this.runtimeState.normalSkillUltimateEnergy },
-    };
+      normalSkillUltimateEnergy: this.runtimeState.normalSkillUltimateEnergy,
+    });
   }
 
   /**

@@ -1,8 +1,7 @@
 import { snapshotStandardCombat } from '../../core/combat/runtime/combatRuntimeSession';
 import type { ContinuationPlan } from '../../core/combat/runtime/combatInputRuntime';
 import type { ActionExecutionTrace } from '../../core/combat/actions/actionExecutionTrace';
-import { skillSettingResources } from '../../data/combat/skillSettings';
-import { GAMEPLAY_MISC_SETTING } from '../../data/combat/movementSettingCatalog.generated';
+import { standardCombatRules } from './standardCombatConfig';
 
 /**
  * 一条现成的模拟入口：编译场景 → 跑标准战斗环境 → 返回结果。
@@ -20,18 +19,10 @@ import {
   type PlayerDamageOptions,
 } from '../../core/combat/runtime/standardPlayerDamageEnvironment';
 import type { OrdinaryKnockDownRuntime } from '../../core/combat/status/ordinaryKnockDownRuntime';
-import { GameplayTagPredefine } from '../../core/combat/tags/gameplayTagPredefine';
+import type { GameplayTagPredefine } from '../../core/combat/tags/gameplayTagPredefine';
 import type { CompileScenarioRuntimeAssemblyOptions } from '../../core/compiler/compileScenarioRuntimeAssembly';
 import { compileScenarioRuntimeAssembly } from '../../core/compiler/compileScenarioRuntimeAssembly';
 import type { ScenarioDocument } from '../../core/project/schema';
-import {
-  battleCommandMappingConfig,
-  createNativeDashTimingProgram,
-  createNativePlungingAttackMotion,
-} from '../../data/combat/battleCommandMappingCatalog';
-import { skillInputTiming } from '../../data/combat/skillSettings';
-import { GAMEPLAY_TAG_PREDEFINE } from '../../data/combat/gameplayTagPredefine.generated';
-import { timeDilationRuntimeConfig } from '../../data/combat/timeDilationConfig';
 import {
   collectScenarioResult,
   type StandardPlayerDamageScenarioResult,
@@ -88,8 +79,8 @@ export function prepareStandardPlayerDamageScenarioRuntime(
 ): PreparedStandardPlayerDamageScenarioRuntime {
   assertScenarioSimulationEndFrame(input.scenario, input.endFrame);
   const compiled = compileScenarioRuntimeAssembly(input.scenario, input.options);
-  const tagPredefine = new GameplayTagPredefine(GAMEPLAY_TAG_PREDEFINE);
-  const restoredEnvironmentBase = createEnvironmentSettings(input, tagPredefine);
+  const rules = standardCombatRules();
+  const restoredEnvironmentBase = createEnvironmentSettings(input, rules.skillAvailabilityTags);
   const directSamples = {
     criticalSamples: input.criticalSamples,
     probabilitySamples: input.probabilitySamples,
@@ -129,21 +120,7 @@ export function prepareStandardPlayerDamageScenarioRuntime(
   });
   const executable: CombatRuntimeAssemblyOptions = {
     ...environment.runtimeOptions,
-    comboSkillPendingInterval: skillSettingResources.comboSkillPendingInterval,
-    skillAvailabilityTags: tagPredefine,
-    dashTiming: createNativeDashTimingProgram(),
-    controlSwitchCooldownSeconds: GAMEPLAY_MISC_SETTING.switchCenterCooldownSeconds,
-    skillButtonTiming: skillInputTiming,
-    normalSkillCacheSeconds: battleCommandMappingConfig.defaultCacheTimes[3],
-    attackCacheSeconds: {
-      normal: battleCommandMappingConfig.defaultCacheTimes[0],
-      dash: battleCommandMappingConfig.attackCacheTimeInDash,
-      perfectDodge: battleCommandMappingConfig.attackCacheTimeInPerfectDodge,
-    },
-    plungingAttackMotion: createNativePlungingAttackMotion(),
-    timeDilation: {
-      config: timeDilationRuntimeConfig,
-    },
+    ...rules,
     ...compiled,
     ...(input.executionTrace === undefined ? {} : { executionTrace: input.executionTrace }),
     ...(input.continuationPlan && { continuationPlan: input.continuationPlan }),

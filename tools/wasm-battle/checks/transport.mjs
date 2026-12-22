@@ -4,11 +4,18 @@ import { chrome } from '../browser.mjs';
 import { exampleInputs } from './examples.mjs';
 import { getFixtures } from '../inputs.mjs';
 
-const worker = "import {connectWorker} from './compiled/standalone.mjs';connectWorker(self)";
 export async function transport(inputs, count = 3) {
   const [report] = await chrome(
-    [...files, 'compiled/standalone.mjs', 'compiled/battle.wasm', 'checks/browser-client.mjs'],
-    worker,
+    [
+      ...files,
+      'compiled/compiler.mjs',
+      'compiled/standalone.mjs',
+      'compiled/client.mjs',
+      'compiled/worker.mjs',
+      'compiled/battle.wasm',
+      'checks/browser-client.mjs',
+    ],
+    null,
     [{ inputs, count }],
     async ({ inputs, count }) =>
       (await import('/checks/browser-client.mjs')).exercise(inputs, count),

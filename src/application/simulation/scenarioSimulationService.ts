@@ -31,7 +31,7 @@ import {
   compileScenarioCustomSkillCastPrograms,
   type CompileScenarioRuntimeAssemblyOptions,
 } from '../../core/compiler/compileScenarioRuntimeAssembly';
-import { MechanicAdapterRegistry } from '../../core/scenarioMechanics/mechanicCompiler';
+import type { MechanicAdapterRegistry } from '../../core/scenarioMechanics/mechanicCompiler';
 import type { ScenarioDocument } from '../../core/project/schema';
 import {
   projectSkillDiagnostics,
@@ -39,7 +39,7 @@ import {
 } from '../../core/projection/skillDiagnostics';
 import { compoundStatusFactories } from '../../data/buffs/compoundStatusFactories';
 import { elementalAttachments } from '../../data/buffs/elementalAttachments';
-import { contingencyContractMechanicAdapter } from '../../data/contingencyContract/contingencyContractAdapter';
+import { standardMechanics } from './standardCombatConfig';
 import {
   prepareStandardPlayerDamageScenarioRuntime,
   runStandardPlayerDamageScenarioSimulation,
@@ -64,20 +64,19 @@ export interface ScenarioSimulationServiceOptions extends PlayerDamageRules {
 }
 
 /** 每套规则只解析一次默认资源和机制。外部采样器不属于战斗切面。 */
-export function resolveSimulationOptions(options: ScenarioSimulationServiceOptions) {
+function resolveSimulationOptions(options: ScenarioSimulationServiceOptions) {
   return {
     ...options,
     usesRuntimeSampling:
       options.criticalSamples === undefined && options.probabilitySamples === undefined,
     elementalInflictionDocument: options.elementalInflictionDocument ?? elementalAttachments,
     compoundStatusFactories: options.compoundStatusFactories ?? compoundStatusFactories,
-    mechanicAdapters:
-      options.mechanicAdapters ?? new MechanicAdapterRegistry([contingencyContractMechanicAdapter]),
+    mechanicAdapters: options.mechanicAdapters ?? standardMechanics(),
   };
 }
 
 /** 每次模拟拥有独立的随机状态。普通整轴、分帧会话和执行追踪共用同一套规则。 */
-export function createStandardSimulationInput(
+function createStandardSimulationInput(
   options: ReturnType<typeof resolveSimulationOptions>,
   scenario: ScenarioDocument,
   endFrame: number,

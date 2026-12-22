@@ -25,7 +25,10 @@ export async function chrome(files, worker, jobs, run) {
         const page = await context.newPage();
         await context.route('**/*', async route => {
           const url = new URL(route.request().url());
-          if (url.origin !== origin || !entries.has(url.pathname)) return route.abort();
+          if (url.origin !== origin || !entries.has(url.pathname)) {
+            console.error('Missing browser test resource', url.pathname);
+            return route.abort();
+          }
           await route.fulfill({
             status: 200,
             body: entries.get(url.pathname),

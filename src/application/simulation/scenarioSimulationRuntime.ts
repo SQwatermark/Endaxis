@@ -2,10 +2,8 @@ import { firstCombatEnemy } from '../../core/combat/runtime/combatRuntimeProgram
 /** 标准战斗模拟的不可变结果与展示曲线。 */
 import type { CombatReceiptEntry } from '../../core/combat/receipt/combatReceipt';
 import type { CombatReceiptView } from '../../core/combat/receipt/combatReceiptHistory';
-import {
-  CombatResources,
-  type CombatResourceSnapshot,
-} from '../../core/combat/resources/combatResources';
+import type { CombatResourceSnapshot } from '../../core/combat/resources/combatResources';
+import { projectInitialCombatResources } from '../../core/combat/resources/combatResourceProjection';
 import type {
   CombatEnemyProgram,
   CombatRuntimeProgram,
@@ -84,7 +82,7 @@ export function collectScenarioResult(
   );
   // 装配构造时会立即执行 initialFrame 上的输入。曲线基线必须取编译结果中的
   // 战斗初始资源，而不能取已经可能被准备期技能修改过的运行时快照。
-  const initialResources = new CombatResources(compiled.resources).snapshot();
+  const initialResources = projectInitialCombatResources(compiled.resources);
   const receiptEntries = history.toArray();
 
   return Object.freeze({

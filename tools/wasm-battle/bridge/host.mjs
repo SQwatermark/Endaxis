@@ -1,52 +1,90 @@
-import { bundle } from '../bundle.mjs';
-await bundle('reference', {
-  adjust: (s, path) =>
-    path === 'buffs/combatBuffDefinitions.ts'
-      ? s + '\nexport {resolveCatalogProgram};'
-      : path === 'abilities/abilitySystemRuntime.ts'
-        ? s + '\nexport {fallbackNativeSkillType, nativeSkillInterruptPriority};'
-        : undefined,
-  extra: `
-  export {prepareRuntime} from '/tools/wasm-battle/shared/prepare';
-  export {fallbackNativeSkillType, nativeSkillInterruptPriority} from '/src/core/combat/abilities/abilitySystemRuntime';
-  export {classifyDamageTags,injectDamageScaleAttributes} from '/src/core/combat/damage/damageScaleAttributes';
-  export {DamageScaleAccumulator} from '/src/core/combat/damage/damageScale';
-  export {elementalAttachments} from '/src/data/buffs/elementalAttachments';
+import { build } from 'vite';
+import path from 'node:path';
+import fs from 'node:fs';
+import ts from 'typescript';
 
-  export {timeScaleCurveDefinitions as curves,timeDilationRuntimeConfig} from '/src/data/combat/timeDilationConfig';
-  export {POISE_BREAK_BUFF_ID,FINISHER_ELIGIBILITY_BUFF_ID} from '/src/core/combat/buffs/poiseBreakBuffRuntime';
-  export {PHYSICAL_NO_GUARD_BUFF,PHYSICAL_INFLICTION_BUFFS} from '/src/core/combat/status/physicalInfliction';
-  export {ABILITY_EVENT_ACTION_CONTEXT_BINDINGS} from '/packages/game-data-contract/src/abilityEvents';
-  export {summarizeModifierCondition} from '/src/core/combat/damage/modifierConditionSummary';
-  export {postSimulationResult,fromSimulationWorkerResult} from '/src/application/simulation/scenarioSimulationWorkerProtocol';
-  export {restoreCombatReceiptView} from '/src/core/combat/receipt/combatReceiptHistory';
-  export {collectScenarioResult} from '/src/application/simulation/scenarioSimulationRuntime';
-  export {projectSkillDiagnostics} from '/src/core/projection/skillDiagnostics';
-  export {CombatReceiptCollector} from '/src/core/combat/receipt/combatReceipt';
-  export {createBuffReceipts} from '/src/core/combat/receipt/buffReceipts';
-  export {equipmentEventActionId} from '/src/core/combat/abilities/equipmentEventRuntime';
-  export {deriveAnonymousDamageStepKey,deriveHitId} from '/src/core/combat/timeline/deriveHitId';
-  export {CombatResources} from '/src/core/combat/resources/combatResources';
-  export {attributeModifierValues} from '/src/core/combat/attributes/combatAttributes';
-  export {reactionDamageKind} from '/src/core/combat/damage/reactionDamageCritical';
-  export {OPERATOR_ATTRIBUTES} from '/src/core/game-data/operatorDefinition';
-  export {ATTACK_FACTOR_ATTRIBUTE_BY_OPERATOR_ATTRIBUTE} from '/src/core/combat/attributes/operatorAttackAttributes';
-  export {createOperatorAttackAttributes} from '/src/core/combat/attributes/operatorAttackAttributes';
-  export {resolveStaticPlayerDamageSnapshots} from '/src/core/combat/damage/staticPlayerDamageSnapshots';
-  export {damageScaleReceiptDetail,freezeAttackReceiptDetail} from '/src/core/combat/damage/attackReceiptDetail';
-  export {serializeProjectDocument} from '/src/core/project/serialization';
-  export {createEmptyProject,createEmptyScenario} from '/src/core/project/createProject';
-  export {createTestTrack} from '/src/core/project/fixtures/track';
-  export {firstScenarioEnemy} from '/src/core/project/level';
-  export {compoundStatusFactories} from '/src/data/buffs/compoundStatusFactories';
-  export {resolveCatalogProgram} from '/src/core/combat/buffs/combatBuffDefinitions';
-  export {resolveCombatSkillCooldownConfiguration} from '/src/core/combat/runtime/operatorSkillCooldowns';
-  export {FORCED_SPELL_STATUS_BUFFS} from '/src/core/combat/infliction/forcedSpellStatus';
-  export {NATIVE_ELEMENT_VALUES,ELEMENTAL_ATTACHMENT_TAGS} from '/src/core/combat/infliction/elementalInfliction';
-  export {DAMAGE_RESISTANCE_ATTRIBUTES} from '/src/core/combat/damage/damageResistance';
-  export {isIgniteDamage} from '/src/core/combat/damage/damageDecorationGroups';
-  export {createSkillSettingSource} from '/src/core/combat/infliction/skillSettings';
-  export {skillSettings} from '/src/data/combat/skillSettings';
-  export {placeSkillGroup} from '/src/application/editor/skillGroupPlacement';
-`,
-});
+const dir = path.resolve(import.meta.dirname, '..');
+const out = path.join(dir, 'compiled');
+const sources = {
+  '../compiled/compile.mjs': path.join(dir, 'bridge/prepare.ts'),
+  '../compiled/projection.mjs': path.join(dir, 'bridge/projection.ts'),
+};
+
+// 只把静态构筑和结果投影编进各自的入口。打包时直接指向源码，检查实际保留的依赖。
+async function bundle(name, source, minify = true) {
+  const { output } = await build({
+    configFile: false,
+    root: process.cwd(),
+    logLevel: 'error',
+    resolve: { alias: sources },
+    build: {
+      ssr: path.join(dir, source),
+      target: 'es2023',
+      emptyOutDir: false,
+      copyPublicDir: false,
+      minify: minify ? 'esbuild' : false,
+      outDir: out,
+      rollupOptions: { output: { entryFileNames: name + '.mjs', inlineDynamicImports: true } },
+    },
+  });
+  if (name === 'reference') return;
+  const [chunk] = output;
+  if (output.length !== 1 || chunk.imports.length || chunk.dynamicImports.length)
+    throw Error('External dependency in ' + name);
+  const live = Object.entries(chunk.modules)
+    .filter(([, mod]) => mod.renderedLength > 0)
+    .map(([file]) => path.relative(process.cwd(), file).replaceAll('\\', '/'));
+  fs.writeFileSync(
+    path.join(out, name + '-sources.json'),
+    JSON.stringify(live.toSorted(), null, 2),
+  );
+  const runtime =
+    /(?:^|\/)(?:combatRuntimeAssembly|combatFramePipeline|standardPlayerDamageEnvironment|scenarioSimulationService|playerDamageOperationExecutor|combatResources|combatResourceExecution|combatResourceInitialization|sharedSpGainModifiers|buffReceipts)\.ts$/;
+  const compiler =
+    /(?:^src\/(?:data|core\/compiler)\/|tools\/wasm-battle\/(?:compiled\/compile|bridge\/(?:plan|commands|prepare))\.)/;
+  const unexpected = live.filter(
+    file =>
+      runtime.test(file) ||
+      /tools\/wasm-battle\/(?:compiled\/reference|checks\/)/.test(file) ||
+      (!['compiler', 'compile'].includes(name) && compiler.test(file)),
+  );
+  if (unexpected.length)
+    throw Error(name + ' contains simulation modules: ' + unexpected.join(', '));
+  if (source.endsWith('.mts')) {
+    const declarations = ts.transpileDeclaration(fs.readFileSync(path.join(dir, source), 'utf8'), {
+      fileName: source,
+      compilerOptions: { target: ts.ScriptTarget.ESNext },
+    });
+    if (declarations.diagnostics?.length)
+      throw Error(
+        ts.formatDiagnostics(declarations.diagnostics, {
+          getCanonicalFileName: n => n,
+          getCurrentDirectory: () => dir,
+          getNewLine: () => '\n',
+        }),
+      );
+    fs.writeFileSync(path.join(out, name + '.d.mts'), declarations.outputText);
+  }
+  if (minify)
+    console.log(
+      name,
+      Buffer.byteLength(chunk.code),
+      'bytes,',
+      live.length,
+      'modules, no external imports',
+    );
+}
+
+await bundle('compiler', 'bridge/compiler.mts');
+await bundle('standalone', 'bridge/worker.mjs');
+await bundle('client', 'bridge/client.mts');
+fs.writeFileSync(
+  path.join(out, 'worker.mjs'),
+  "import { connectWorker } from './standalone.mjs';\nconnectWorker(self);\n",
+);
+
+if (process.argv.includes('--checks')) {
+  await bundle('compile', 'bridge/prepare.ts', false);
+  await bundle('projection', 'bridge/projection.ts', false);
+  await bundle('reference', 'checks/reference.ts', false);
+}

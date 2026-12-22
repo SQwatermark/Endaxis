@@ -6,7 +6,21 @@ function brief(x) {
     ? (x.event ?? x.constructor?.name ?? 'object')
     : String(x).slice(0, 200);
 }
-export function difference(a, b, name = 'result') {
+// 参照模拟与投影分别打包，回执视图的私有分段只能通过公开接口核对。
+function comparable(result) {
+  if (!result?.receiptHistory) return result;
+  const { receiptHistory, receiptEntries, ...rest } = result;
+  if (
+    receiptHistory.length !== receiptEntries.length ||
+    !equal(receiptHistory.toArray(), receiptEntries)
+  )
+    throw new Difference('receiptHistory does not match receiptEntries');
+  return { receiptEntries, receiptHistory: receiptHistory.length, ...rest };
+}
+
+export function difference(expected, actual, name = 'result') {
+  const a = comparable(expected),
+    b = comparable(actual);
   if (equal(a, b)) return;
   if (a && b && typeof a === 'object' && typeof b === 'object') {
     if ((a instanceof Map && b instanceof Map) || (a instanceof Set && b instanceof Set)) {

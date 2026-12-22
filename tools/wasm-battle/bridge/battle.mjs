@@ -11,6 +11,9 @@ export class IndependentBattle {
     this.#runtime = new BattleSession(module);
     if (plan) this.load(plan);
   }
+  get isReady() {
+    return !this.#dirty;
+  }
   get frame() {
     return this.#runtime.frame;
   }
@@ -21,10 +24,18 @@ export class IndependentBattle {
     return this.#runtime.plan;
   }
   load(plan) {
-    this.#runtime.load(plan);
-    this.#cuts.clear();
-    this.#stream = undefined;
-    this.#dirty = false;
+    let loaded = false;
+    try {
+      this.#runtime.load(plan);
+      loaded = true;
+    } finally {
+      // 传输前被拒绝的请求仍保留当前会话。进入解码后，旧会话和回执都已失效。
+      if (loaded || !this.#runtime.plan) {
+        this.#dirty = !loaded;
+        this.#cuts.clear();
+        this.#stream = undefined;
+      }
+    }
   }
   reset() {
     this.#runtime.reset();
@@ -44,9 +55,8 @@ export class IndependentBattle {
     if (!Number.isSafeInteger(frame) || frame < this.frame || frame > this.plan.end)
       throw RangeError('Invalid stop frame');
     this.#dirty = true;
-    const trace = this.#runtime.run(frame);
     this.#stream ??= receiptStream(this.plan);
-    this.#stream.append(trace);
+    this.#runtime.advance(frame, this.#stream.append);
     this.#dirty = false;
   }
   collect() {
@@ -76,7 +86,8 @@ export class IndependentBattle {
   }
   retime(castId, frame) {
     this.#check();
-    const index = this.plan.meta.casts.findIndex(v => v?.id === castId);
+    if (typeof castId !== 'string') throw RangeError('Unknown input');
+    const index = this.plan.meta.casts.findIndex(v => v?.anchor === castId);
     if (index < 1) throw RangeError('Unknown input');
     this.#runtime.retime(index - 1, frame);
   }

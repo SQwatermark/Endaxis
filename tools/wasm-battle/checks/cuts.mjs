@@ -3,7 +3,216 @@ import { setup, compare, exact, module } from './support.mjs';
 import { exampleInputs } from './examples.mjs';
 import { scenario, makeEdit } from './scenario.mjs';
 import { expand, publish } from '../bridge/publish.mjs';
-import { BattleSession } from '../bridge/session.mjs';
+import { BattleSession, events } from '../bridge/session.mjs';
+import { elements } from '../bridge/operands.mjs';
+import { IndependentBattle } from '../bridge/battle.mjs';
+import { Builder } from '../bridge/plan.mjs';
+import { compileBattle } from '../compiled/compile.mjs';
+
+// 同一图的两个调用共享代码，但条件、即时回调和动态 Buff ID 都取自本次调用。
+function checkInvocation({ repository, scenario, end }) {
+  const ids = elements
+    .filter(d => d.role.kind === 'elementalAttachment')
+    .slice(0, 2)
+    .map(d => d.id);
+  const value = { kind: 'blackboard', key: 'visits' };
+  const equals = right => ({ kind: 'actionValueCompare', left: value, operator: 'equal', right });
+  const increment = {
+    kind: 'modifyActionValue',
+    parameters: { key: 'visits', operation: 'add', value: 1 },
+  };
+  const branch = choice => ({
+    kind: 'switch',
+    parameters: { choice },
+    options: [{ value: 1, sequence: { $sequence: null } }],
+  });
+  const callback = {
+    entry: 'add',
+    callSite: 'after',
+    graph: { nodes: new Map([['add', { action: increment, next: null }]]) },
+  };
+  const graph = {
+    nodes: new Map([
+      ['invert', { action: { kind: 'invertNextResult' }, next: 'miss' }],
+      ['miss', { action: branch(0), next: 'hit' }],
+      ['hit', { action: branch(1), next: 'guard' }],
+      [
+        'guard',
+        {
+          action: {
+            kind: 'conditional',
+            parameters: { condition: equals(0) },
+            whenTrue: { $sequence: 'body' },
+          },
+          next: 'condition',
+        },
+      ],
+      ['body', { action: increment, next: null }],
+      [
+        'condition',
+        {
+          action: {
+            kind: 'conditional',
+            parameters: { condition: equals(0) },
+            whenTrue: { $sequence: null },
+            whenFalse: { $sequence: 'body' },
+          },
+          next: 'floor',
+        },
+      ],
+      [
+        'floor',
+        {
+          action: { kind: 'setHealthFloor', parameters: { value: 1 }, afterSet: callback },
+          next: 'expect',
+        },
+      ],
+      [
+        'expect',
+        { action: { kind: 'checkCondition', parameters: { condition: equals(3) } }, next: 'apply' },
+      ],
+      [
+        'apply',
+        {
+          action: {
+            kind: 'applyBuff',
+            parameters: {
+              targets: { kind: 'battleMainTarget' },
+              buffs: [{ buffId: { blackboardKey: 'effect' } }],
+            },
+          },
+          next: null,
+        },
+      ],
+    ]),
+  };
+  const origins = [];
+  class Initializer extends Builder {
+    actor(o, i) {
+      const actor = super.actor(o, i);
+      if (i !== 0) return actor;
+      const enable = this.sequence({ graph, entry: 'invert', callSite: 'test' }, { who: 1 });
+      actor.initializers.unshift(
+        ...ids.map(id => {
+          const origin = this.origin('passive', id, id);
+          origins.push(origin);
+          return {
+            origin,
+            enable,
+            passive: true,
+            equipment: 0,
+            notify: false,
+            entry: 0,
+            board: this.assignments({ visits: 0 }),
+            text: this.stringAssignments({ effect: id }),
+          };
+        }),
+      );
+      return actor;
+    }
+  }
+  const plan = new Initializer(compileBattle(repository, scenario, end)).build(scenario, end);
+  const session = new BattleSession(module, plan);
+  const results = [...events(session.run(plan.initial))].flatMap(([kind, , r]) =>
+    kind === 'Buff' && origins.includes(r.origin) ? [plan.meta.buffs[r.definition].id] : [],
+  );
+  assert.equal(ids.length, 2);
+  assert.deepEqual(results, ids);
+}
+
+// 注入明确失败的初始化动作，检验内核本身拒绝继续推进，切面恢复后仍能重复执行。
+function checkFailedSession({ repository, scenario, end }) {
+  class FailedInitializer extends Builder {
+    actor(...args) {
+      const actor = super.actor(...args);
+      const enable = this.code.push({
+        next: 0,
+        op: { kind: 'CurrentLayers', key: this.key('layers') },
+      });
+      this.meta.instructions.push({ name: 'readBuffStackCount' });
+      actor.initializers.unshift({
+        origin: this.origin('passive', 'fault', 'fault'),
+        passive: true,
+        equipment: 0,
+        notify: false,
+        text: [],
+        board: [],
+        entry: 0,
+        enable,
+      });
+      return actor;
+    }
+  }
+  const compiled = compileBattle(repository, scenario, end);
+  const plan = new FailedInitializer(compiled).build(scenario, end);
+  const session = new BattleSession(module, plan);
+  const token = session.save();
+  const start = session.read();
+  assert.throws(() => session.run(), /layer read outside buff lifecycle/);
+  assert.throws(() => session.read(), /Faulted/);
+  session.restore(token);
+  exact(session.read(), start, 'recovery after failure');
+  session.release(token);
+
+  // 合法编码中也可能存在越界引用。加载失败后不保留旧切面，仍能装入下一份程序。
+  class InvalidEntry extends FailedInitializer {
+    actor(...args) {
+      const actor = super.actor(...args);
+      actor.initializers[0].enable = 0xffff_ffff;
+      return actor;
+    }
+  }
+  const prior = session.save();
+  const invalid = new InvalidEntry(compiled).build(scenario, end);
+  assert.throws(() => session.load(invalid), /invalid action index/);
+  assert.throws(() => session.read(), /No compiled battle/);
+  assert.throws(() => session.restore(prior), /Unrelated or released checkpoint/);
+  const data = plan.data.subarray(0, -1);
+  assert.throws(
+    () => session.load({ ...plan, words: data.length, data }),
+    /Invalid compiled program/,
+  );
+  session.load(plan);
+  exact(session.read(), start, 'reload after rejected input');
+
+  const battle = new IndependentBattle(module, plan);
+  const savedBeforeLoad = battle.save();
+  assert.throws(() => battle.load({ ...plan, words: 0 }), /Invalid compiled program/);
+  assert.equal(battle.receiptCount, 0);
+  battle.restore(savedBeforeLoad);
+  assert.throws(() => battle.load(invalid), /invalid action index/);
+  assert.throws(() => battle.restore(savedBeforeLoad), /Unrelated or released checkpoint/);
+  assert.throws(() => battle.receiptCount, /Load or restore/);
+  battle.load(plan);
+  assert.equal(battle.receiptCount, 0);
+
+  const m = new WebAssembly.Instance(module).exports;
+  const load = (data, initial = plan.initial) => {
+    const ptr = m.reserve(data.length) >>> 0;
+    new Float64Array(m.memory.buffer, ptr, data.length).set(data);
+    return m.load(initial, plan.end);
+  };
+  assert.ok(load(plan.data.subarray(0, -1)) < 0);
+  assert.ok(load(plan.data, plan.initial - 1) < 0);
+  assert.equal(load(plan.data), 0);
+  const cut = m.save();
+  assert.ok(cut > 0);
+  assert.equal(m.advance(end), -3);
+  assert.equal(m.advance(end), -4);
+  assert.equal(m.save(), -4);
+  assert.equal(m.status(), -4);
+  assert.equal(m.restore(cut), 0);
+  assert.equal(m.advance(end), -3);
+  assert.equal(m.reset(), 0);
+  assert.ok(m.status() > 0);
+  assert.equal(m.release(cut), 0);
+  assert.ok(m.release(cut) < 0);
+  const saved = m.save();
+  assert.ok(m.restore(cut) < 0);
+  assert.equal(load(plan.data), 0);
+  assert.ok(m.save() > 0);
+  assert.ok(m.restore(saved) < 0);
+}
 
 export async function verifyCuts(x, frames, edits = []) {
   const { plan, session } = setup(x);
@@ -45,7 +254,7 @@ export async function verifyCuts(x, frames, edits = []) {
       changed = structuredClone(scenario);
     const cast = changed.tracks
       .flatMap(t => t?.skillCasts ?? [])
-      .find(t => t.id === plan.meta.casts[i + 1].id);
+      .find(t => t.id === plan.meta.casts[i + 1].anchor);
     cast.placement.startFrame = frame;
     const result = await x.svc.simulate(changed, x.end);
     const raw = session.run();
@@ -97,6 +306,8 @@ async function checkExample(x) {
 const samples = exampleInputs();
 for (const input of samples) await checkExample(await scenario(input));
 const first = await scenario(samples[0]);
+checkInvocation(first);
+checkFailedSession(first);
 let total = 0;
 for (const seed of [undefined, 0, 123, 4294967295])
   for (const level of [1, 9, 12]) {

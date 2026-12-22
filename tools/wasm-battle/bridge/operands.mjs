@@ -1,4 +1,4 @@
-import { elementalAttachments } from '../compiled/reference.mjs';
+import { elementalAttachments } from '../compiled/compile.mjs';
 
 export const literal = value => ({ kind: 'Number', value });
 export const expr = v => v?.node?.expression ?? v;

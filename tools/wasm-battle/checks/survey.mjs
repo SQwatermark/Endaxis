@@ -5,16 +5,26 @@ import { corpus } from '../inputs.mjs';
 import { allCases, stressCases } from '../fixtures/cases.mjs';
 import { prepare } from '../fixtures/fixtures.mjs';
 const [kind = 'fixture', ...which] = process.argv.slice(2);
-if (!['fixture', 'real'].includes(kind)) throw Error('Choose fixture or real');
+if (!['fixture', 'operators', 'real'].includes(kind))
+  throw Error('Choose fixture, operators or real');
 const fixtures = kind === 'fixture';
-const set = fixtures ? [...allCases(), ...stressCases()] : corpus();
+const allOperators = kind === 'operators';
+const set = fixtures
+  ? [...allCases(), ...stressCases()]
+  : allOperators
+    ? await (await import('./operatorCases.mjs')).operatorCases()
+    : corpus();
 const rows = [];
 for (const entry of set) {
   const name = String(entry.name ?? entry.i);
   if (which.length && !which.includes(name)) continue;
-  const source = { name, ...(!fixtures ? { local: entry.local } : {}), phase: 'input' };
+  const source = { name, ...(kind === 'real' ? { local: entry.local } : {}), phase: 'input' };
   try {
-    const x = fixtures ? { name, ...prepare(entry) } : await corpusInput(entry.i);
+    const x = fixtures
+      ? { name, ...prepare(entry) }
+      : allOperators
+        ? { name, ...entry.load() }
+        : await corpusInput(entry.i);
     const casts = x.scenario.tracks.flatMap(t => t?.skillCasts ?? []);
     source.casts = casts.length;
     source.phase = 'battle';
@@ -42,9 +52,7 @@ for (const { error, name } of rows) {
 console.log(rows.length, 'tested', rows.filter(v => !v.error).length, 'exact');
 for (const [k, v] of [...bucket].sort((a, b) => b[1].length - a[1].length).slice(0, 25))
   console.log(v.length, v.slice(0, 4).join(), k.slice(0, 115));
-const errors = rows.filter(
-  v => v.status !== 'exact' && (fixtures || v.status !== 'unsupported' || which.length),
-);
+const errors = rows.filter(v => v.status !== 'exact');
 if (!rows.length || which.some(n => !rows.some(r => r.name === n)) || errors.length) {
   console.error('Failed cases', errors.map(v => v.name).join(','));
   process.exitCode = 1;

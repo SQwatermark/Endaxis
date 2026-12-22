@@ -1,5 +1,298 @@
 use super::*;
 
+// 冷却属于容器的叠加组。即使实例在本帧内结束，已登记的冷却仍然有效。
+#[derive(Clone)]
+pub struct AddingCooldown {
+    pub owner: usize,
+    group: usize,
+    remaining: f64,
+}
+impl Engine<'_> {
+    pub fn spell_burst_events(&mut self, c: Context, element: usize) -> Result {
+        let target = if c.producer.buff().is_some() {
+            c.owner
+        } else {
+            ENEMY
+        };
+        let event = Payload {
+            element,
+            source: c.source,
+            target,
+            cast: c.cast,
+            category: self.category(c.cast),
+            ..Payload::default()
+        };
+        self.dispatch(c.source, Signal::beforeOutputSpellBurst, event)?;
+        self.dispatch(target, Signal::beforeTakeSpellBurst, event)
+    }
+    pub fn accepts_buff(&self, owner: usize, def: usize) -> bool {
+        !self.p.effects[def - 1].immunity.iter().any(|query| {
+            conditions::matches(&query.tags, query.mode, |key| self.tagged(owner, key))
+        })
+    }
+    fn on_adding_cooldown(&self, owner: usize, group: usize) -> bool {
+        self.w
+            .adding_cooldowns
+            .iter()
+            .any(|cd| cd.owner == owner && cd.group == group && cd.remaining > EPS)
+    }
+    pub fn reserve_buff_cooldown(
+        &mut self,
+        c: Context,
+        owner: usize,
+        def: usize,
+        board: &Board,
+    ) -> Result<bool> {
+        let effect = &self.p.effects[def - 1];
+        let Some(operand) = effect.adding_cooldown else {
+            return Ok(true);
+        };
+        if !effect.ignore_cooldown && self.on_adding_cooldown(owner, effect.group) {
+            return Ok(false);
+        }
+        let duration = match operand {
+            Value::Number { value } => value,
+            Value::Variable { key, .. } => {
+                board
+                    .lookup(key)
+                    .or_else(|| self.w.number(c.source, key))
+                    .ok_or(Fault::Unsupported("missing adding cooldown duration"))?
+                    .number
+            }
+        };
+        if !duration.is_finite() {
+            return Err(Fault::Unsupported("invalid adding cooldown duration"));
+        }
+        if duration > EPS {
+            self.w.adding_cooldowns.push(AddingCooldown {
+                owner,
+                group: effect.group,
+                remaining: duration,
+            });
+        }
+        Ok(true)
+    }
+    pub fn advance_adding_cooldowns(&mut self, owner: usize, delta: f64) {
+        self.w.adding_cooldowns.retain_mut(|cd| {
+            if cd.owner == owner {
+                cd.remaining -= delta.max(0.);
+            }
+            cd.remaining > EPS
+        });
+    }
+    pub fn character_signal(
+        &mut self,
+        owner: usize,
+        source: usize,
+        event: usize,
+        element: usize,
+    ) -> Result {
+        self.dispatch(
+            owner,
+            event,
+            Payload {
+                source: owner,
+                target: source,
+                element,
+                ..Payload::default()
+            },
+        )?;
+        if event == Signal::afterTakeSpellAbnormal {
+            // 原生事件池复位后再倒序通知队伍，第二份上下文的元素固定为 Fire。
+            for member in (1..=self.p.actors.len()).rev() {
+                self.dispatch(
+                    member,
+                    Signal::squadTakeSpellAbnormal,
+                    Payload {
+                        source: member,
+                        target: owner,
+                        element: self.p.infliction_heat,
+                        ..Payload::default()
+                    },
+                )?;
+            }
+        }
+        Ok(())
+    }
+    pub fn character_infliction(&mut self, c: Context, s: &Scope, pc: usize) -> Result<bool> {
+        let Op::CharacterInflict {
+            ref source,
+            ref target,
+            direct,
+            count,
+            ignore_cooldown,
+            weak,
+            key,
+            effect,
+            element,
+        } = self.p.code[pc - 1].op
+        else {
+            unreachable!()
+        };
+        let Some(source) = self.first_entity(c, s, source) else {
+            return Ok(false);
+        };
+        let def = &self.p.effects[effect - 1];
+        for owner in self.targets(c, s, target) {
+            if !(1..=self.p.actors.len()).contains(&owner)
+                || (weak != 0 && self.tagged(owner, weak))
+            {
+                continue;
+            }
+            if direct {
+                let active: Vec<_> = self
+                    .w
+                    .buffs
+                    .iter()
+                    .filter(|v| {
+                        !v.dead
+                            && v.registered
+                            && v.owner == owner
+                            && self.p.effects[v.def - 1].id == key
+                    })
+                    .map(|v| v.id)
+                    .collect();
+                self.remove_batch(&active, usize::MAX, Reason::ignite, source, 0)?;
+            } else {
+                self.character_signal(owner, source, Signal::beforeTakeSpellInfliction, element)?;
+                if !ignore_cooldown
+                    && def.adding_cooldown.is_some()
+                    && self.on_adding_cooldown(owner, def.group)
+                {
+                    continue;
+                }
+            }
+            let amount = if direct {
+                1
+            } else {
+                self.w.read(c, &s.board, count).trunc() as usize
+            };
+            for _ in 0..amount {
+                let mut board = Board::defaults(&def.initial, 0);
+                board.apply_text(&def.text);
+                self.grant(
+                    Context { source, ..c },
+                    owner,
+                    effect,
+                    board,
+                    GrantInfo::default(),
+                )?;
+            }
+        }
+        Ok(true)
+    }
+
+    pub fn match_infliction(
+        &mut self,
+        c: Context,
+        s: &mut Scope,
+        physical: bool,
+        types: &[usize],
+        codes: &[usize],
+        save: usize,
+    ) -> Result<bool> {
+        let event = s.payload;
+        let key = if physical {
+            if !matches!(
+                event.signal,
+                Signal::beforeOutputPhysicalInfliction
+                    | Signal::beforeTakePhysicalInfliction
+                    | Signal::afterOutputPhysicalInfliction
+                    | Signal::afterTakePhysicalInfliction
+            ) {
+                return Ok(false);
+            }
+            event.physical
+        } else {
+            if !matches!(
+                event.signal,
+                Signal::beforeOutputInfliction
+                    | Signal::beforeTakeInfliction
+                    | Signal::afterOutputInfliction
+                    | Signal::afterTakeInfliction
+                    | Signal::beforeOutputSpellBurst
+                    | Signal::beforeTakeSpellBurst
+                    | Signal::beforeTakeSpellInfliction
+                    | Signal::afterTakeSpellInfliction
+                    | Signal::beforeTakeSpellAbnormal
+                    | Signal::afterTakeSpellAbnormal
+                    | Signal::squadTakeSpellAbnormal
+            ) {
+                return Ok(false);
+            }
+            event.element
+        };
+        let Some(index) = types.iter().position(|&k| k == key) else {
+            return Ok(false);
+        };
+        if save != 0 {
+            let previous = self
+                .w
+                .lookup(c, &s.board, save)
+                .ok_or(Fault::Unsupported("undeclared infliction event output"))?
+                .number as f32;
+            let code = codes[index] as f32;
+            if (previous - code).abs() > EPS as f32 {
+                self.event_number(c, &mut s.board, save, code as f64, true);
+                self.refresh(c, &s.board)?;
+            }
+        }
+        Ok(true)
+    }
+
+    pub fn read_settings(&mut self, c: Context, s: &mut Scope, items: &[SettingItem]) -> Result {
+        for item in items {
+            let column = self.w.read(c, &s.board, item.column);
+            if !(1. ..=item.values.len() as f64).contains(&column.round_ties_even()) {
+                continue;
+            }
+            let intensity = if item.has_enhance {
+                let owner = match item.source {
+                    SettingSource::Caster => c.source,
+                    SettingSource::BuffOwner if c.producer.buff().is_some() => c.owner,
+                    SettingSource::BuffSource if c.producer.buff().is_some() => c.source,
+                    SettingSource::CurrentTarget => c
+                        .current
+                        .filter(|n| (1..=self.p.actors.len()).contains(n))
+                        .ok_or(Fault::Unsupported(
+                            "skill setting requires current operator",
+                        ))?,
+                    _ => return Err(Fault::Unsupported("skill setting enhancement source")),
+                };
+                self.source_attribute(
+                    owner,
+                    &Selector::Specific {
+                        key: self.p.arts_key,
+                    },
+                    false,
+                )?
+            } else {
+                0.
+            };
+            let Some((column, setting, arts, number)) = item.value(column, intensity, false) else {
+                continue;
+            };
+            let calculation = Calculation::setting(
+                column,
+                setting,
+                arts,
+                item.has_enhance.then_some(intensity),
+                item.unit,
+            );
+            self.write(
+                c,
+                &mut s.board,
+                item.key,
+                Cell {
+                    number,
+                    calculation,
+                },
+            )?;
+        }
+        Ok(())
+    }
+}
+
 // 图节点保留 f64 和倍率来源；原生复合状态配方在读表、增强和相乘后各舍入一次。
 impl SettingItem {
     pub fn value(
@@ -26,6 +319,7 @@ impl Engine<'_> {
     // 强制反应先固定参数与计算来源，逐个目标检查可消费层数。消费会同步触发其它动作。
     pub fn force_status(&mut self, c: Context, s: &Scope, pc: usize) -> Result<bool> {
         let Op::ForceStatus {
+            extra,
             ref source,
             ref target,
             tag,
@@ -50,6 +344,7 @@ impl Engine<'_> {
         };
         let layers = read(layers);
         let mut board = Board::defaults(&self.p.effects[effect - 1].initial, 0);
+        board.apply_text(&self.p.effects[effect - 1].text);
         board.assign(
             self.p.consumed_type,
             Cell {
@@ -64,6 +359,7 @@ impl Engine<'_> {
             if is_point(owner) {
                 continue;
             }
+            let owner = self.w.buff_source(owner);
             if amount > 0 {
                 let mut total = 0;
                 let matching: Vec<_> = self
@@ -91,7 +387,10 @@ impl Engine<'_> {
                 owner,
                 effect,
                 board.clone(),
-                GrantInfo::default(),
+                GrantInfo {
+                    extra,
+                    ..GrantInfo::default()
+                },
             )?;
         }
         Ok(true)
@@ -116,6 +415,7 @@ impl Engine<'_> {
     ) -> Result<usize> {
         let mut factory = Board::defaults(&reaction.initial, 0);
         let mut board = Board::defaults(&self.p.effects[reaction.def - 1].initial, 0);
+        board.apply_text(&self.p.effects[reaction.def - 1].text);
         for (key, value) in [
             (self.p.consumed_type, reaction.native),
             (self.p.consumed_layer, layers),
@@ -128,7 +428,7 @@ impl Engine<'_> {
             factory.assign(key, cell.clone());
             board.assign(key, cell);
         }
-        let intensity = self.intensity(c.source);
+        let intensity = self.attribute(c.source, self.p.arts_key, false);
         for item in &reaction.items {
             if let Some((_, _, _, number)) = item.value(factory.read(item.column), intensity, true)
             {
@@ -158,23 +458,32 @@ impl Engine<'_> {
                 board.assign(key, b.scope.board.lookup(key).unwrap_or_default());
             }
         }
-        self.grant(c, who, reaction.def, board, GrantInfo::default())
+        self.grant(
+            c,
+            who,
+            reaction.def,
+            board,
+            GrantInfo {
+                from_infliction: true,
+                ..GrantInfo::default()
+            },
+        )
     }
-    pub fn inflict(
-        &mut self,
-        c: Context,
-        who: usize,
-        element: usize,
-        attachment: usize,
-        burst: usize,
-        extra: bool,
-        inverse: bool,
-    ) -> Result {
-        if who != ENEMY {
+    pub fn inflict(&mut self, c: Context, who: usize, rule: &Infliction) -> Result {
+        let Infliction {
+            element,
+            who: definition_owner,
+            attachment,
+            burst,
+            extra,
+            inverse,
+        } = *rule;
+        if enemy_index(who).is_none() {
             return Err(Fault::Unsupported("infliction on non-enemy"));
         }
         let payload = Payload {
             source: c.source,
+            extra,
             cast: c.cast,
             element,
             category: self.category(c.cast),
@@ -183,6 +492,8 @@ impl Engine<'_> {
         };
         self.dispatch(c.source, Signal::beforeOutputInfliction, payload)?;
         self.dispatch(who, Signal::beforeTakeInfliction, payload)?;
+        // 回执引用宿主注册时的施放，事件和新创建的 Buff 则携带本次执行上下文。
+        let bound = self.bound_action_cast(c);
         let (consumed, previous, layers) = self.attachment(who);
         if previous != 0 && previous != element {
             let recipe = self
@@ -190,43 +501,80 @@ impl Engine<'_> {
                 .reactions
                 .iter()
                 .find(|r| {
-                    r.who == c.source
+                    r.who == definition_owner
                         && r.element == element
                         && r.existing == previous
                         && r.inverse == inverse
                 })
                 .ok_or(Fault::Unsupported("missing compound status recipe"))?;
             self.remove_batch(&[consumed], usize::MAX, Reason::ignite, c.source, c.cast)?;
+            if self.locate(consumed).is_some() {
+                return Err(Fault::Unsupported("attachment could not be consumed"));
+            }
             let granted = self.compound(c, who, recipe, layers)?;
             if granted != 0 {
-                emit!(
-                    self, Converted, c.source, c.cast, who, element, consumed, granted, layers,
-                    c.producer
+                self.log.record(
+                    self.w.frame,
+                    Event::Converted {
+                        source: c.source,
+                        cast: bound,
+                        target: who,
+                        element,
+                        consumed,
+                        granted,
+                        layers,
+                        cause: c.producer,
+                        owner: c.owner,
+                        origin: c.origin,
+                    },
                 )
             }
         } else {
             if previous != 0 {
-                let board = Board::defaults(&self.p.effects[burst - 1].initial, 0);
-                self.grant(c, who, burst, board, GrantInfo::default())?;
+                let mut board = Board::defaults(&self.p.effects[burst - 1].initial, 0);
+                board.apply_text(&self.p.effects[burst - 1].text);
+                self.grant(
+                    c,
+                    who,
+                    burst,
+                    board,
+                    GrantInfo {
+                        from_infliction: true,
+                        ..GrantInfo::default()
+                    },
+                )?;
             }
-            let board = Board::defaults(&self.p.effects[attachment - 1].initial, 0);
-            self.grant(c, who, attachment, board, GrantInfo::default())?;
+            let mut board = Board::defaults(&self.p.effects[attachment - 1].initial, 0);
+            board.apply_text(&self.p.effects[attachment - 1].text);
+            self.grant(
+                c,
+                who,
+                attachment,
+                board,
+                GrantInfo {
+                    from_infliction: true,
+                    ..GrantInfo::default()
+                },
+            )?;
         }
         self.dispatch(c.source, Signal::afterOutputInfliction, payload)?;
         self.dispatch(who, Signal::afterTakeInfliction, payload)?;
         let (_, current, count) = self.attachment(who);
-        emit!(
-            self,
-            Inflict,
-            c.source,
-            c.cast,
-            who,
-            element,
-            extra as u8,
-            previous,
-            layers,
-            current,
-            count
+        self.log.record(
+            self.w.frame,
+            Event::Inflict {
+                source: c.source,
+                cast: bound,
+                target: who,
+                element,
+                extra,
+                previous,
+                layers,
+                current,
+                count,
+                skill: self.operation_skill(c),
+                origin: c.origin,
+            },
         );
         Ok(())
     }

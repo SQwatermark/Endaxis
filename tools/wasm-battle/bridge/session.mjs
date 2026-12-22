@@ -1,14 +1,65 @@
 import { Unsupported } from './errors.mjs';
-import { ABI, enums } from './schema.mjs';
+import { ABI, summaryRecords } from '../compiled/layout.mjs';
+import { createReaders } from '../compiled/events.mjs';
+function producer(tag, id) {
+  if (tag === 0) return null;
+  if (tag === 1) return { kind: 'buff', id };
+  if (tag === 2) return { kind: 'abilityEntity', id };
+  throw Error('Invalid producer');
+}
+
+const readers = createReaders(producer);
+
+// Rust Vec 的单次分配上限为 wasm32 的 isize::MAX 字节。
+const maxProgramWords = Math.floor(0x7fff_ffff / Float64Array.BYTES_PER_ELEMENT);
+
+// Rust 返回结算所需的资源和生命状态。活动对象只随 Rust 切面保存。
+export function readSummary(words) {
+  let at = 0;
+  function take() {
+    if (at >= words.length) throw Error('Truncated battle summary');
+    return words[at++];
+  }
+  function decode(type) {
+    if (type.startsWith('?')) return take() ? decode(type.slice(1)) : null;
+    if (type.startsWith('[')) {
+      const count = take(),
+        element = type.slice(1, -1);
+      if (!Number.isSafeInteger(count) || count < 0 || count > words.length - at)
+        throw Error('Invalid summary list length');
+      return Array.from({ length: count }, () => decode(element));
+    }
+    const record = summaryRecords[type];
+    if (record) {
+      const result = {};
+      for (const key in record) result[key] = decode(record[key]);
+      return result;
+    }
+    if (type === 'bool') return take() !== 0;
+    if (type === 'usize' || type === 'i32' || type === 'f64') return take();
+    throw Error('Unknown summary field ' + type);
+  }
+  const state = decode('BattleSummary');
+  if (at !== words.length) throw Error('Trailing summary words');
+  return state;
+}
 
 export function* events(raw) {
   for (let i = 0; i < raw.length;) {
-    const name = enums.Event[raw[i] - 1],
+    const reader = readers[raw[i] - 1],
       frame = raw[i + 1],
       size = raw[i + 2];
-    if (!name || !Number.isInteger(size) || size < 0 || i + 3 + size > raw.length)
+    if (
+      !reader ||
+      !Number.isInteger(frame) ||
+      !Number.isInteger(size) ||
+      (reader.variable ? size < reader.size : size !== reader.size) ||
+      i + 3 + size > raw.length
+    )
       throw Error('Truncated trace at ' + i);
-    yield [name, frame, raw.subarray(i + 3, i + 3 + size)];
+    if (reader.variable && raw[i + 3 + reader.size - 1] !== size - reader.size)
+      throw Error('Malformed receipt list');
+    yield [reader.name, frame, reader.read(raw, i + 3, size)];
     i += 3 + size;
   }
 }
@@ -22,7 +73,11 @@ export class BattleSession {
   constructor(module, plan) {
     if (WebAssembly.Module.imports(module).length) throw Error('Unexpected host dependency');
     this.#wasm = new WebAssembly.Instance(module).exports;
-    if (typeof this.#wasm.abi !== 'function' || this.#wasm.abi() >>> 0 !== ABI)
+    if (
+      typeof this.#wasm.abi !== 'function' ||
+      this.#wasm.abi() >>> 0 !== ABI ||
+      this.#wasm.load?.length !== 2
+    )
       throw Error('Kernel ABI mismatch');
     if (plan) this.load(plan);
   }
@@ -40,91 +95,89 @@ export class BattleSession {
     if (
       !(plan.data instanceof Float64Array) ||
       !plan.words ||
+      plan.words > maxProgramWords ||
       plan.data.length !== plan.words ||
-      plan.data[0] !== plan.initial ||
-      plan.data[1] !== plan.end
+      (plan.initial | 0) !== plan.initial ||
+      (plan.end | 0) !== plan.end ||
+      plan.initial > plan.end
     )
       throw Error('Invalid compiled program');
     const m = this.#wasm;
+    const ptr = m.reserve(plan.data.length) >>> 0;
+    if (!ptr) throw RangeError('Unable to reserve program memory');
+    new Float64Array(m.memory.buffer, ptr, plan.data.length).set(plan.data);
     this.#fault = true;
     this.#plan = undefined;
+    this.#frame = 0;
     this.#cuts.clear();
-    const ptr = m.reserve(plan.data.length);
-    new Float64Array(m.memory.buffer, ptr, plan.data.length).set(plan.data);
-    m.load();
+    this.#result(m.load(plan.initial, plan.end));
     this.#frame = plan.initial;
     this.#fault = false;
-    this.#plan = plan;
+    // 解码后仅保留投影需要的信息，输入缓冲可以随 load 调用结束而回收。
+    const { initial, end, meta, compiled } = plan;
+    this.#plan = { initial, end, meta, compiled };
   }
   reset() {
     if (!this.plan) throw Error('No compiled battle loaded');
-    this.#wasm.reset();
+    this.#result(this.#wasm.reset());
     this.#frame = this.plan.initial;
     this.#fault = false;
   }
   #check() {
-    if (this.#fault) throw Error('Faulted combat session, restore or reset first');
     if (!this.plan) throw Error('No compiled battle loaded');
+    if (this.#fault) throw Error('Faulted combat session, restore or reset first');
+  }
+  #result(code) {
+    if (Number.isInteger(code) && code >= 0) return code;
+    if (code === -1) throw RangeError('Rejected frame interval or input');
+    if (code === -4) throw Error('Faulted combat session, restore or reset first');
+    if (code === -5) throw Error('Unrelated or released checkpoint');
+    if (code === -7) throw Error('No compiled battle loaded');
+    if (code === -8) throw RangeError('Battle session capacity exceeded');
+    if (code !== -2 && code !== -3 && code !== -6) throw Error('Unexpected kernel status');
+    const m = this.#wasm;
+    const ptr = m.output() >>> 0;
+    if (!ptr) throw Error('Missing kernel error record');
+    const [frame, detail] = new Float64Array(m.memory.buffer, ptr, 2);
+    if (code === -2) {
+      const id = this.plan.meta.strings[detail] ?? detail;
+      throw new Error(`frame ${frame}: unknown combat buff '${id}'`);
+    }
+    if (!Number.isSafeInteger(detail) || detail < 0) throw Error('Invalid kernel error length');
+    const bytes = new Float64Array(
+      m.memory.buffer,
+      ptr + 2 * Float64Array.BYTES_PER_ELEMENT,
+      detail,
+    );
+    const message = new TextDecoder().decode(Uint8Array.from(bytes));
+    if (code === -6) throw Error('Invalid compiled program: ' + message);
+    throw new Unsupported('frame ' + frame + ': ' + message);
   }
   run(stop = this.plan?.end) {
+    // 只有显式索取原始回执的调用方需要跨次推进持有副本。
+    return this.advance(stop, words => words.slice());
+  }
+  advance(stop, consume) {
     this.#check();
     if (!Number.isSafeInteger(stop) || stop < this.#frame || stop > this.plan.end)
       throw RangeError('Invalid stop frame');
     const m = this.#wasm;
     this.#fault = true;
-    const len = m.advance(stop),
-      ptr = m.output();
-    if (len < 0) {
-      if (len === -1) throw RangeError('Rejected frame interval');
-      const data = new Float64Array(m.memory.buffer, ptr);
-      const msg =
-        len === -2
-          ? this.plan.meta.errors[data[1]]
-          : String.fromCharCode(...data.subarray(1, data.indexOf(0, 1)));
-      throw new Unsupported('frame ' + data[0] + ': ' + msg);
-    }
+    const len = this.#result(m.advance(stop));
+    // 在下一次可能改变内存的调用之前同步消费，视图不能存入切面或发布结果。
+    const trace = new Float64Array(m.memory.buffer, m.output() >>> 0, len);
+    const result = consume(trace);
     this.#fault = false;
     this.#frame = stop;
-    // Wasm 增长内存会使旧视图失效。调用方只持有本次新增的回执。
-    return new Float64Array(m.memory.buffer, ptr, len).slice();
+    return result;
   }
   read() {
     this.#check();
     const m = this.#wasm,
-      len = m.status();
-    const a = new Float64Array(m.memory.buffer, m.view(), len);
-    const [frame, sp, returned, pause, hp, poise, main, next, seed, hits, damage, count] = a;
-    let j = 12 + count;
-    function records(size) {
-      return Array.from({ length: a[j++] }, () => {
-        const start = j;
-        j += size;
-        return Array.from(a.subarray(start, j));
-      });
-    }
-    const result = {
-      frame,
-      sp,
-      returned,
-      pause,
-      hp,
-      poise,
-      main,
-      next,
-      seed,
-      hits,
-      damage,
-      energy: Array.from(a.subarray(12, j)),
-      skills: records(5),
-      objects: records(6),
-      buffs: records(7),
-      windows: records(4),
-      cooldowns: records(3),
-      global: records(3),
-      shields: records(2),
-      clocks: records(3),
-    };
-    if (j !== a.length || frame !== this.#frame) throw Error('Invalid state record');
+      len = this.#result(m.status());
+    const a = new Float64Array(m.memory.buffer, m.view() >>> 0, len);
+    const result = readSummary(a);
+    if (result.frame !== this.#frame) throw Error('Invalid state frame');
     return result;
   }
   retime(i, frame) {
@@ -143,18 +196,18 @@ export class BattleSession {
   save() {
     this.#check();
     const token = Object.freeze({ frame: this.#frame });
-    this.#cuts.set(token, this.#wasm.save());
+    this.#cuts.set(token, this.#result(this.#wasm.save()));
     return token;
   }
   restore(token) {
     if (!this.#cuts.has(token)) throw Error('Unrelated or released checkpoint');
-    this.#wasm.restore(this.#cuts.get(token));
+    this.#result(this.#wasm.restore(this.#cuts.get(token)));
     this.#frame = token.frame;
     this.#fault = false;
   }
   release(token) {
     if (!this.#cuts.has(token)) throw Error('Unrelated or released checkpoint');
-    this.#wasm.release(this.#cuts.get(token));
+    this.#result(this.#wasm.release(this.#cuts.get(token)));
     this.#cuts.delete(token);
   }
 }

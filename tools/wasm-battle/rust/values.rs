@@ -1,5 +1,5 @@
 use super::*;
-use std::rc::Rc;
+use std::sync::Arc;
 
 // 切面和跨作用域赋值共享不可变计算来源，原变量后续的改写不会改变历史值。
 #[derive(Default, Clone)]
@@ -15,8 +15,14 @@ pub enum Calculation {
     Initial {
         skill: usize,
         key: usize,
+        value: f64,
     },
-    Derived(Rc<Expression>),
+    BuffCount {
+        key: usize,
+        tag: bool,
+        count: usize,
+    },
+    Derived(Arc<Expression>),
 }
 
 #[derive(Clone, Copy)]
@@ -28,10 +34,13 @@ pub struct Factor {
     unit: bool,
 }
 
+#[derive(Clone)]
 pub struct Expression {
     pub factor: Option<Factor>,
+    depth: u8,
     source: Source,
 }
+#[derive(Clone)]
 enum Source {
     Setting {
         column: usize,
@@ -78,6 +87,54 @@ impl Factor {
     }
 }
 impl Calculation {
+    const LEVELS: u8 = 4;
+    fn depth(&self) -> u8 {
+        match self {
+            Self::None => 0,
+            Self::Derived(expr) => expr.depth,
+            _ => 1,
+        }
+    }
+    // 只保留四层命中解释。循环改写同一个键时，切面不会持有更早的表达式。
+    fn limited(mut self, depth: u8) -> Self {
+        if depth == 0 {
+            return Self::None;
+        }
+        if self.depth() <= depth {
+            return self;
+        }
+        if let Self::Derived(expr) = &mut self {
+            let expr = Arc::make_mut(expr);
+            if let Source::Operation { left, right, .. } = &mut expr.source {
+                *left = std::mem::take(left).limited(depth - 1);
+                *right = std::mem::take(right).limited(depth - 1);
+                expr.depth = depth;
+            }
+        }
+        self
+    }
+    pub fn result(&self) -> Option<f64> {
+        match self {
+            Self::None => None,
+            Self::Initial { value, .. } => Some(*value),
+            Self::BuffCount { count, .. } => Some(*count as f64),
+            Self::Derived(expr) => Some(match &expr.source {
+                Source::Setting { value, arts, .. } => value * arts,
+                Source::Operation { result, .. } => *result,
+            }),
+        }
+    }
+    fn column_for_base(&self, scale: f64) -> Option<usize> {
+        let Self::Derived(expr) = self else {
+            return None;
+        };
+        match &expr.source {
+            Source::Setting { column, value, .. } => same_scale(*value, scale).then_some(*column),
+            Source::Operation { left, right, .. } => left
+                .column_for_base(scale)
+                .or_else(|| right.column_for_base(scale)),
+        }
+    }
     pub fn factor(&self) -> Option<Factor> {
         match self {
             Self::Derived(expr) => expr.factor,
@@ -91,7 +148,8 @@ impl Calculation {
         intensity: Option<f64>,
         unit: bool,
     ) -> Self {
-        Self::Derived(Rc::new(Expression {
+        Self::Derived(Arc::new(Expression {
+            depth: 1,
             factor: Some(Factor {
                 base: value,
                 multiplier: arts,
@@ -116,8 +174,11 @@ impl Calculation {
         right: Self,
     ) -> Self {
         let factor = Factor::combine(op, left.factor(), right.factor(), a, b);
-        Self::Derived(Rc::new(Expression {
+        let left = left.limited(Self::LEVELS - 1);
+        let right = right.limited(Self::LEVELS - 1);
+        Self::Derived(Arc::new(Expression {
             factor,
+            depth: 1 + left.depth().max(right.depth()),
             source: Source::Operation {
                 pc,
                 a,
@@ -141,53 +202,94 @@ impl World {
     }
 }
 
+pub fn same_scale(value: f64, base: f64) -> bool {
+    (value - base).abs() <= EPS * base.abs().max(1.)
+}
+
 impl Engine<'_> {
-    // 命中时才将相关表达式按后序输出，操作数中的位标识区分左、右来源。
-    pub fn describe(&mut self, calc: &Calculation) -> Result {
-        if matches!(calc, Calculation::None) {
-            return Ok(());
-        }
-        let mut pending = vec![(calc, false)];
-        let mut count = 0;
-        while let Some((node, visited)) = pending.pop() {
-            count += 1;
-            if count > 65536 {
-                return Err(Fault::Unsupported("damage calculation size"));
-            }
-            match node {
-                Calculation::None => {}
-                Calculation::Initial { skill, key } => emit!(self, InitialValue, *skill, *key),
-                Calculation::Derived(expr) => match &expr.source {
-                    Source::Setting {
+    pub fn describe_scale(
+        &mut self,
+        calculation: &Calculation,
+        scale: f64,
+        matching: bool,
+        separate: bool,
+    ) {
+        if matching && calculation.result().is_some_and(|v| same_scale(v, scale)) {
+            self.describe(calculation);
+        } else if separate {
+            // 技艺强度单列时，回执中的技能倍率只引用未强化的表格单元。
+            if let Some(column) = calculation.column_for_base(scale) {
+                self.log.record(
+                    self.w.frame,
+                    Event::TableValue {
                         column,
-                        value,
-                        arts,
-                    } => emit!(self, TableValue, *column, *value, *arts),
-                    Source::Operation {
-                        pc,
-                        a,
-                        b,
-                        result,
-                        left,
-                        right,
-                    } => {
-                        let l = !matches!(left, Calculation::None);
-                        let r = !matches!(right, Calculation::None);
-                        if visited {
-                            emit!(self, Computed, *pc, *a, *b, *result, l as u8, r as u8)
-                        } else {
-                            pending.push((node, true));
-                            if r {
-                                pending.push((right, false))
-                            }
-                            if l {
-                                pending.push((left, false))
-                            }
-                        }
-                    }
-                },
+                        scale,
+                        arts: 1.,
+                        result: scale,
+                    },
+                );
             }
         }
-        Ok(())
+    }
+    // 只输出本次命中有关的计算来源。深度在写入黑板时已经固定。
+    fn describe(&mut self, calculation: &Calculation) {
+        match calculation {
+            Calculation::None => {}
+            Calculation::BuffCount { key, tag, count } => self.log.record(
+                self.w.frame,
+                Event::BuffCountValue {
+                    key: *key,
+                    by_tag: *tag,
+                    count: *count,
+                },
+            ),
+            Calculation::Initial { skill, key, value } => self.log.record(
+                self.w.frame,
+                Event::InitialValue {
+                    skill: *skill,
+                    key: *key,
+                    value: *value,
+                },
+            ),
+            Calculation::Derived(expr) => match &expr.source {
+                Source::Setting {
+                    column,
+                    value,
+                    arts,
+                } => {
+                    self.log.record(
+                        self.w.frame,
+                        Event::TableValue {
+                            column: *column,
+                            scale: *value,
+                            arts: *arts,
+                            result: value * arts,
+                        },
+                    );
+                }
+                Source::Operation {
+                    pc,
+                    a,
+                    b,
+                    result,
+                    left,
+                    right,
+                } => {
+                    self.describe(left);
+                    self.describe(right);
+                    self.log.record(
+                        self.w.frame,
+                        Event::Computed {
+                            pc: *pc,
+                            left: *a,
+                            right: *b,
+                            result: *result,
+                            has_left: !matches!(left, Calculation::None),
+                            has_right: !matches!(right, Calculation::None),
+                        },
+                    );
+                }
+            },
+        }
     }
 }

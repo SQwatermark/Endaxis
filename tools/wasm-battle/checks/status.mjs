@@ -21,16 +21,11 @@ const stat = (directory, match) => {
 };
 const code = {
   rust: stat(resolve(lab, 'rust'), v => v.endsWith('.rs')),
-  generated: stat(resolve(lab, 'compiled'), v => v === 'program.rs'),
   bridge: stat(
     resolve(lab, 'bridge'),
-    v =>
-      v.endsWith('.mjs') &&
-      !['build.mjs', 'contract.mjs', 'host.mjs', 'standalone.mjs'].includes(v),
+    v => /\.(mjs|mts|ts)$/.test(v) && !['build.mjs', 'contract.mjs', 'host.mjs'].includes(v),
   ),
-  build: stat(resolve(lab, 'bridge'), v =>
-    ['build.mjs', 'contract.mjs', 'host.mjs', 'standalone.mjs'].includes(v),
-  ),
+  build: stat(resolve(lab, 'bridge'), v => ['build.mjs', 'contract.mjs', 'host.mjs'].includes(v)),
 };
 for (const name of ['core/combat', 'core/compiler', 'core/projection', 'application/simulation']) {
   const base = resolve(root, 'src', name);
@@ -43,13 +38,15 @@ const real = results('real-results');
 const subset = real.filter(r => r.status === 'exact' && r.inputs);
 const ids = rows => rows.map(r => Number(r.name ?? r.i)).sort((a, b) => a - b);
 const fixtures = results('fixture-results'),
+  operators = results('operators-results'),
   variants = results('variants'),
   coverage = results('coverage');
 const ipc = results('transport');
 const perf = results('bench-chrome');
 assert.equal(real.length, results('corpus').length);
 assert.ok(fixtures.every(f => f.status === 'exact'));
-assert.ok(real.every(r => r.status === 'exact' || r.status === 'unsupported'));
+assert.ok(operators.length && operators.every(f => f.status === 'exact'));
+assert.ok(real.every(r => r.status === 'exact'));
 assert.ok(variants.rows.every(v => v.stage === 'done' && !v.error));
 for (const rows of [
   ipc.rows.filter(r => typeof r.i === 'number'),
@@ -71,18 +68,11 @@ for (const [name, entries] of Object.entries({
     withCasts: entries.filter(r => r.casts).length,
     exact: ok.length,
     withCastsExact: active.length,
-    casts: sum(active, r => r.inputs),
-    hits: sum(active, r => r.hits),
-    receipts: sum(active, r => r.entries),
+    // 空轴也可能有出生效果、环境伤害和资源回执。
+    casts: sum(ok, r => r.inputs),
+    hits: sum(ok, r => r.hits),
+    receipts: sum(ok, r => r.entries),
   };
-}
-const blocked = Object.create(null);
-for (const r of real.filter(r => r.status === 'unsupported')) {
-  const reason = r.error
-    .replace(/frame -?\d+: /, '')
-    .split(' / ')
-    .at(-1);
-  blocked[reason] = (blocked[reason] ?? 0) + 1;
 }
 function perfStats(a, b) {
   const rows = perf.rows.filter(r => r.timings[a] && r.timings[b]);
@@ -108,24 +98,36 @@ const stats = {
   head: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim(),
   code,
   wasmBytes: fs.statSync(resolve(lab, 'compiled/battle.wasm')).size,
-  includedTs: read('compiled/included')
-    .filter(([p]) => p.startsWith('src/') && p.endsWith('.ts'))
-    .map(([p]) => p),
+  sources: {
+    preparation: read('compiled/compiler-sources'),
+    client: read('compiled/client-sources'),
+    worker: read('compiled/standalone-sources'),
+  },
   cases,
   fixtures: fixtures.length,
-  remnant: Object.fromEntries(Object.entries(blocked).sort((a, b) => b[1] - a[1])),
+  operators: operators.length,
   kinds: {
     actions: [
       coverage.actions.visited.length,
       coverage.actions.converter.length,
       coverage.actions.declared,
     ],
-    conditions: [coverage.conditions.converter.length, coverage.conditions.declared],
+    conditions: [
+      coverage.conditions.visited.length,
+      coverage.conditions.converter.length,
+      coverage.conditions.declared,
+    ],
     signals: coverage.unmapped,
   },
   variants: {
     restores: variants.rows.filter(r => r.restored).length,
     edits: variants.rows.filter(r => r.edited).length,
+    moves: Object.fromEntries(
+      ['total', 'group', 'same', 'crossed'].map(k => [
+        k,
+        sum(variants.rows, r => r.moves?.[k] ?? 0),
+      ]),
+    ),
   },
   transport: {
     runs: ipc.rows.length,
